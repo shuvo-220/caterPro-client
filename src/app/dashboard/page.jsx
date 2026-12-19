@@ -33,6 +33,9 @@ import {
   CreditCard,
   XCircle,
   RefreshCw,
+  Save,
+  Camera,
+  Mail,
 } from "lucide-react";
 
 const formatCurrency = (amount) =>
@@ -67,13 +70,8 @@ const getStatusStyle = (status) => {
 };
 
 const getPaymentStyle = (status) => {
-  if (status === "Paid") {
-    return "bg-emerald-50 text-emerald-700";
-  }
-
-  if (status === "Pending") {
-    return "bg-amber-50 text-amber-700";
-  }
+  if (status === "Paid") return "bg-emerald-50 text-emerald-700";
+  if (status === "Pending") return "bg-amber-50 text-amber-700";
 
   return "bg-gray-100 text-gray-700";
 };
@@ -99,7 +97,20 @@ export default function DashboardPage() {
   const [bookingSearch, setBookingSearch] = useState("");
   const [bookingFilter, setBookingFilter] = useState("All");
 
+  // Profile states
+  const [profileName, setProfileName] = useState("");
+  const [profileImage, setProfileImage] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
+
   const user = session?.user;
+
+  // Load profile information from Better Auth session
+  useEffect(() => {
+    if (user) {
+      setProfileName(user.name || "");
+      setProfileImage(user.image || "");
+    }
+  }, [user?.id, user?.name, user?.image]);
 
   // Fetch customer bookings
   const fetchBookings = async () => {
@@ -184,6 +195,43 @@ export default function DashboardPage() {
       );
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  // Update customer profile
+  const handleProfileUpdate = async (e) => {
+    e.preventDefault();
+
+    if (!profileName.trim()) {
+      toast.error("Please enter your name.");
+      return;
+    }
+
+    try {
+      setProfileSaving(true);
+
+      const response = await api.patch("/users/profile", {
+        name: profileName.trim(),
+        image: profileImage.trim(),
+      });
+
+      if (response.data.success) {
+        toast.success("Profile updated successfully.");
+
+        // Update the current session's user information locally
+        await authClient.updateUser({
+          name: profileName.trim(),
+          image: profileImage.trim() || null,
+        });
+      }
+    } catch (error) {
+      console.error("Profile update error:", error);
+
+      toast.error(
+        error.response?.data?.message || "Unable to update profile."
+      );
+    } finally {
+      setProfileSaving(false);
     }
   };
 
@@ -344,7 +392,7 @@ export default function DashboardPage() {
           <button
             onClick={() => setSidebarOpen(false)}
             className="lg:hidden"
-            aria-label="Close menu"
+            aria-label="Close sidebar"
           >
             <X size={23} />
           </button>
@@ -667,7 +715,6 @@ export default function DashboardPage() {
                 </p>
               </div>
 
-              {/* Search */}
               <div className="mb-8">
                 <div className="relative max-w-md">
                   <Search
@@ -823,7 +870,6 @@ export default function DashboardPage() {
                 </button>
               </div>
 
-              {/* Booking Summary */}
               <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                   <p className="text-sm text-slate-500">Total Bookings</p>
@@ -854,7 +900,6 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Search and Filter */}
               <div className="mb-6 flex flex-col gap-4 sm:flex-row">
                 <div className="relative flex-1">
                   <Search
@@ -893,10 +938,7 @@ export default function DashboardPage() {
                 </div>
               ) : bookingError ? (
                 <div className="rounded-2xl border border-red-100 bg-red-50 p-8 text-center">
-                  <XCircle
-                    size={40}
-                    className="mx-auto text-red-500"
-                  />
+                  <XCircle size={40} className="mx-auto text-red-500" />
                   <p className="mt-3 font-semibold text-red-600">
                     {bookingError}
                   </p>
@@ -954,7 +996,6 @@ export default function DashboardPage() {
                         key={booking._id}
                         className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition hover:shadow-md"
                       >
-                        {/* Booking Card */}
                         <div className="p-5 sm:p-6">
                           <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
                             <div className="flex items-start gap-4">
@@ -1006,7 +1047,7 @@ export default function DashboardPage() {
                                   Guest Count
                                 </p>
                                 <p className="mt-1 text-sm font-bold text-slate-800">
-                                  {booking.guestCount || 0} Guests
+                                  {booking.guestCount} Guests
                                 </p>
                               </div>
 
@@ -1061,7 +1102,6 @@ export default function DashboardPage() {
                           </div>
                         </div>
 
-                        {/* Expanded Booking Details */}
                         {isExpanded && (
                           <div className="border-t border-slate-100 bg-slate-50 p-5 sm:p-6">
                             <h4 className="mb-5 font-extrabold text-slate-900">
@@ -1173,17 +1213,171 @@ export default function DashboardPage() {
 
           {/* PROFILE MANAGEMENT */}
           {activeMenu === "Profile Management" && (
-            <div className="min-h-80 rounded-2xl border border-gray-200 bg-white p-7 shadow-sm sm:p-10">
-              <h2 className="text-2xl font-extrabold text-slate-900">
-                Profile Management
-              </h2>
+            <div>
+              <div className="mb-8">
+                <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
+                  Account Settings
+                </p>
 
-              <p className="mt-3 leading-7 text-gray-500">
-                View and update your personal profile information.
-              </p>
+                <h2 className="mt-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+                  Profile Management
+                </h2>
 
-              <div className="mt-8 rounded-xl bg-blue-50 p-4 text-sm text-blue-700">
-                Profile management will be connected next.
+                <p className="mt-2 text-sm text-slate-500">
+                  Manage your personal information and profile picture.
+                </p>
+              </div>
+
+              <div className="grid gap-7 lg:grid-cols-3">
+                {/* Profile Preview */}
+                <div className="rounded-2xl border border-slate-100 bg-white p-7 text-center shadow-sm">
+                  <div className="mx-auto flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border-4 border-blue-50 bg-blue-100 text-blue-600">
+                    {profileImage ? (
+                      <img
+                        src={profileImage}
+                        alt="Profile"
+                        className="h-full w-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <UserRound size={48} />
+                    )}
+                  </div>
+
+                  <h3 className="mt-5 text-xl font-extrabold text-slate-900">
+                    {profileName || "Customer"}
+                  </h3>
+
+                  <p className="mt-1 text-sm text-slate-500">
+                    {user.email}
+                  </p>
+
+                  <span className="mt-4 inline-flex rounded-full bg-blue-50 px-4 py-1.5 text-xs font-bold text-blue-700">
+                    Customer Account
+                  </span>
+                </div>
+
+                {/* Edit Profile Form */}
+                <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm sm:p-8 lg:col-span-2">
+                  <div className="mb-7">
+                    <h3 className="text-lg font-extrabold text-slate-900">
+                      Personal Information
+                    </h3>
+
+                    <p className="mt-1 text-sm text-slate-500">
+                      Update your account details below.
+                    </p>
+                  </div>
+
+                  <form
+                    onSubmit={handleProfileUpdate}
+                    className="space-y-6"
+                  >
+                    <div>
+                      <label className="mb-2 block text-sm font-bold text-slate-700">
+                        Full Name
+                      </label>
+
+                      <div className="relative">
+                        <UserRound
+                          size={18}
+                          className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+
+                        <input
+                          type="text"
+                          value={profileName}
+                          onChange={(e) => setProfileName(e.target.value)}
+                          placeholder="Enter your full name"
+                          required
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3.5 pl-11 pr-4 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-sm font-bold text-slate-700">
+                        Email Address
+                      </label>
+
+                      <div className="relative">
+                        <Mail
+                          size={18}
+                          className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+
+                        <input
+                          type="email"
+                          value={user.email || ""}
+                          readOnly
+                          className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 py-3.5 pl-11 pr-4 text-sm text-slate-500 outline-none"
+                        />
+                      </div>
+
+                      <p className="mt-2 text-xs text-slate-400">
+                        Email address cannot be changed here.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-sm font-bold text-slate-700">
+                        Profile Image URL
+                      </label>
+
+                      <div className="relative">
+                        <Camera
+                          size={18}
+                          className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+
+                        <input
+                          type="url"
+                          value={profileImage}
+                          onChange={(e) => setProfileImage(e.target.value)}
+                          placeholder="https://example.com/profile.jpg"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3.5 pl-11 pr-4 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                        />
+                      </div>
+
+                      <p className="mt-2 text-xs text-slate-400">
+                        Paste a publicly accessible image URL.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-6">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileName(user.name || "");
+                          setProfileImage(user.image || "");
+                        }}
+                        className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
+                      >
+                        Reset Changes
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={profileSaving}
+                        className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {profileSaving ? (
+                          <>
+                            <span className="loading loading-spinner loading-sm" />
+                            Saving...
+                          </>
+                        ) : (
+                          <>
+                            <Save size={17} />
+                            Save Changes
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                </div>
               </div>
             </div>
           )}
