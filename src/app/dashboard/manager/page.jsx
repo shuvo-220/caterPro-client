@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   CalendarDays,
   ClipboardList,
+  CreditCard,
   LogOut,
   Menu,
   X,
@@ -24,6 +25,7 @@ import { toast } from "sonner";
 const menuItems = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Bookings", icon: ClipboardList },
+  { name: "Payment History", icon: CreditCard },
 ];
 
 export default function ManagerDashboard() {
@@ -32,7 +34,9 @@ export default function ManagerDashboard() {
 
   const [activeMenu, setActiveMenu] = useState("Overview");
   const [bookings, setBookings] = useState([]);
+  const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [paymentLoading, setPaymentLoading] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [processingId, setProcessingId] = useState(null);
 
@@ -58,6 +62,7 @@ export default function ManagerDashboard() {
     }
   }, [user, userRole, isPending, router]);
 
+  // Fetch manager bookings
   const fetchBookings = async () => {
     try {
       setLoading(true);
@@ -73,12 +78,40 @@ export default function ManagerDashboard() {
     }
   };
 
+  // Fetch manager payment history
+  const fetchPaymentHistory = async () => {
+    try {
+      setPaymentLoading(true);
+
+      const response = await api.get("/payments/history");
+      setTransactions(response.data.transactions || []);
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message ||
+          "Failed to load payment history"
+      );
+    } finally {
+      setPaymentLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (userRole === "manager") {
       fetchBookings();
     }
   }, [userRole]);
 
+  // Menu selection
+  const handleMenuClick = (menuName) => {
+    setActiveMenu(menuName);
+    setMobileMenu(false);
+
+    if (menuName === "Payment History") {
+      fetchPaymentHistory();
+    }
+  };
+
+  // Booking actions
   const handleBookingAction = async (bookingId, action, status) => {
     try {
       setProcessingId(bookingId);
@@ -100,6 +133,7 @@ export default function ManagerDashboard() {
     }
   };
 
+  // Logout
   const handleLogout = async () => {
     try {
       await authClient.signOut();
@@ -110,6 +144,7 @@ export default function ManagerDashboard() {
     }
   };
 
+  // Next booking status
   const getNextStatus = (status) => {
     if (status === "Confirmed") return "Preparation";
     if (status === "Preparation") return "In Progress";
@@ -117,6 +152,7 @@ export default function ManagerDashboard() {
     return null;
   };
 
+  // Dashboard statistics
   const stats = [
     {
       title: "Total Bookings",
@@ -127,21 +163,27 @@ export default function ManagerDashboard() {
     },
     {
       title: "Pending Requests",
-      value: bookings.filter((b) => b.bookingStatus === "Pending").length,
+      value: bookings.filter(
+        (b) => b.bookingStatus === "Pending"
+      ).length,
       icon: Clock,
       color: "text-amber-600",
       bg: "bg-amber-50",
     },
     {
       title: "Confirmed",
-      value: bookings.filter((b) => b.bookingStatus === "Confirmed").length,
+      value: bookings.filter(
+        (b) => b.bookingStatus === "Confirmed"
+      ).length,
       icon: CheckCircle,
       color: "text-green-600",
       bg: "bg-green-50",
     },
     {
       title: "Completed",
-      value: bookings.filter((b) => b.bookingStatus === "Completed").length,
+      value: bookings.filter(
+        (b) => b.bookingStatus === "Completed"
+      ).length,
       icon: Package,
       color: "text-purple-600",
       bg: "bg-purple-50",
@@ -150,6 +192,15 @@ export default function ManagerDashboard() {
 
   const filteredBookings =
     activeMenu === "Bookings" ? bookings : bookings.slice(0, 5);
+
+  const paidTransactions = transactions.filter(
+    (transaction) => transaction.paymentStatus === "Paid"
+  );
+
+  const totalReceived = paidTransactions.reduce(
+    (total, transaction) => total + Number(transaction.amount || 0),
+    0
+  );
 
   if (isPending || !user || userRole !== "manager") {
     return (
@@ -161,6 +212,7 @@ export default function ManagerDashboard() {
 
   return (
     <div className="min-h-screen bg-slate-50">
+      {/* Mobile overlay */}
       {mobileMenu && (
         <div
           className="fixed inset-0 z-40 bg-black/40 lg:hidden"
@@ -168,6 +220,7 @@ export default function ManagerDashboard() {
         />
       )}
 
+      {/* Sidebar */}
       <aside
         className={`fixed left-0 top-0 z-50 flex h-screen w-72 flex-col border-r border-slate-200 bg-white transition-transform duration-300 lg:translate-x-0 ${
           mobileMenu ? "translate-x-0" : "-translate-x-full"
@@ -209,10 +262,7 @@ export default function ManagerDashboard() {
             return (
               <button
                 key={item.name}
-                onClick={() => {
-                  setActiveMenu(item.name);
-                  setMobileMenu(false);
-                }}
+                onClick={() => handleMenuClick(item.name)}
                 className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left font-medium transition ${
                   activeMenu === item.name
                     ? "bg-blue-600 text-white shadow-lg shadow-blue-100"
@@ -237,6 +287,7 @@ export default function ManagerDashboard() {
         </div>
       </aside>
 
+      {/* Main content */}
       <main className="min-h-screen lg:ml-72">
         <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b bg-white px-5 md:px-8">
           <div className="flex items-center gap-3">
@@ -258,7 +309,11 @@ export default function ManagerDashboard() {
           </div>
 
           <button
-            onClick={fetchBookings}
+            onClick={
+              activeMenu === "Payment History"
+                ? fetchPaymentHistory
+                : fetchBookings
+            }
             className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
             <RefreshCw size={16} />
@@ -267,6 +322,7 @@ export default function ManagerDashboard() {
         </header>
 
         <div className="p-5 md:p-8">
+          {/* Overview */}
           {activeMenu === "Overview" && (
             <>
               <div className="mb-8">
@@ -331,6 +387,7 @@ export default function ManagerDashboard() {
             </>
           )}
 
+          {/* Bookings */}
           {activeMenu === "Bookings" && (
             <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
               <div className="mb-6">
@@ -352,12 +409,144 @@ export default function ManagerDashboard() {
               />
             </div>
           )}
+
+          {/* Payment History */}
+          {activeMenu === "Payment History" && (
+            <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+              <div className="mb-6">
+                <h2 className="text-xl font-bold text-slate-800">
+                  Payment History
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  View payments received for your managed bookings.
+                </p>
+              </div>
+
+              <div className="mb-6 grid gap-5 sm:grid-cols-2">
+                <div className="rounded-xl bg-blue-50 p-5">
+                  <p className="text-sm text-blue-700">
+                    Total Transactions
+                  </p>
+                  <h3 className="mt-2 text-3xl font-bold text-blue-800">
+                    {transactions.length}
+                  </h3>
+                </div>
+
+                <div className="rounded-xl bg-green-50 p-5">
+                  <p className="text-sm text-green-700">
+                    Total Received
+                  </p>
+                  <h3 className="mt-2 text-3xl font-bold text-green-800">
+                    ৳{totalReceived.toLocaleString()}
+                  </h3>
+                </div>
+              </div>
+
+              {paymentLoading ? (
+                <div className="flex justify-center py-16">
+                  <span className="loading loading-spinner loading-lg text-blue-600" />
+                </div>
+              ) : transactions.length === 0 ? (
+                <div className="py-16 text-center">
+                  <CreditCard
+                    className="mx-auto mb-3 text-slate-300"
+                    size={42}
+                  />
+                  <h3 className="font-semibold text-slate-700">
+                    No payment history found
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Payments for your managed bookings will appear here.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[850px] text-left">
+                    <thead>
+                      <tr className="border-b bg-slate-50 text-xs uppercase text-slate-500">
+                        <th className="px-4 py-4">Package</th>
+                        <th className="px-4 py-4">Event Date</th>
+                        <th className="px-4 py-4">Guests</th>
+                        <th className="px-4 py-4">Amount</th>
+                        <th className="px-4 py-4">Transaction ID</th>
+                        <th className="px-4 py-4">Status</th>
+                        <th className="px-4 py-4">Paid At</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {transactions.map((transaction) => {
+                        const booking = transaction.bookingId;
+
+                        return (
+                          <tr
+                            key={transaction._id}
+                            className="border-b last:border-0"
+                          >
+                            <td className="px-4 py-4 font-medium text-slate-700">
+                              {booking?.packageName || "Package"}
+                            </td>
+
+                            <td className="px-4 py-4 text-sm text-slate-600">
+                              {booking?.eventDate
+                                ? new Date(
+                                    booking.eventDate
+                                  ).toLocaleDateString()
+                                : "N/A"}
+                            </td>
+
+                            <td className="px-4 py-4 text-sm text-slate-600">
+                              {booking?.guestCount ?? "N/A"}
+                            </td>
+
+                            <td className="px-4 py-4 font-semibold text-slate-700">
+                              ৳
+                              {Number(
+                                transaction.amount || 0
+                              ).toLocaleString()}
+                            </td>
+
+                            <td className="px-4 py-4 text-xs text-slate-500">
+                              {transaction.transactionId || "N/A"}
+                            </td>
+
+                            <td className="px-4 py-4">
+                              <span
+                                className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${
+                                  transaction.paymentStatus === "Paid"
+                                    ? "bg-green-50 text-green-700"
+                                    : transaction.paymentStatus === "Failed"
+                                      ? "bg-red-50 text-red-700"
+                                      : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                {transaction.paymentStatus}
+                              </span>
+                            </td>
+
+                            <td className="px-4 py-4 text-sm text-slate-600">
+                              {transaction.paidAt
+                                ? new Date(
+                                    transaction.paidAt
+                                  ).toLocaleString()
+                                : "N/A"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </main>
     </div>
   );
 }
 
+// Booking Table
 function BookingTable({
   bookings,
   loading,
@@ -376,8 +565,13 @@ function BookingTable({
   if (!bookings.length) {
     return (
       <div className="py-16 text-center">
-        <CalendarDays className="mx-auto mb-3 text-slate-300" size={42} />
-        <h3 className="font-semibold text-slate-700">No bookings yet</h3>
+        <CalendarDays
+          className="mx-auto mb-3 text-slate-300"
+          size={42}
+        />
+        <h3 className="font-semibold text-slate-700">
+          No bookings yet
+        </h3>
         <p className="mt-1 text-sm text-slate-500">
           Customer booking requests will appear here.
         </p>
@@ -453,7 +647,11 @@ function BookingTable({
                         <button
                           disabled={busy}
                           onClick={() =>
-                            onAction(booking._id, "respond", "Confirmed")
+                            onAction(
+                              booking._id,
+                              "respond",
+                              "Confirmed"
+                            )
                           }
                           className="rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
                         >
@@ -463,7 +661,11 @@ function BookingTable({
                         <button
                           disabled={busy}
                           onClick={() =>
-                            onAction(booking._id, "respond", "Rejected")
+                            onAction(
+                              booking._id,
+                              "respond",
+                              "Rejected"
+                            )
                           }
                           className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                         >
@@ -476,7 +678,11 @@ function BookingTable({
                       <button
                         disabled={busy}
                         onClick={() =>
-                          onAction(booking._id, "progress", nextStatus)
+                          onAction(
+                            booking._id,
+                            "progress",
+                            nextStatus
+                          )
                         }
                         className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                       >
@@ -494,6 +700,7 @@ function BookingTable({
   );
 }
 
+// Status Badge
 function StatusBadge({ status }) {
   const styles = {
     Pending: "bg-amber-50 text-amber-700",

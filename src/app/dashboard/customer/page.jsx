@@ -103,6 +103,8 @@ export default function DashboardPage() {
 
   const [expandedBooking, setExpandedBooking] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
+  const [payingId, setPayingId] = useState(null);
+
   const [bookingSearch, setBookingSearch] = useState("");
   const [bookingFilter, setBookingFilter] = useState("All");
 
@@ -227,6 +229,35 @@ export default function DashboardPage() {
       );
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  // Customer Stripe Payment
+  const handlePayment = async (bookingId) => {
+    try {
+      setPayingId(bookingId);
+
+      const response = await api.post(
+        "/payments/create-checkout-session",
+        { bookingId }
+      );
+
+      const checkoutUrl = response.data.checkoutUrl;
+
+      if (checkoutUrl) {
+        window.location.href = checkoutUrl;
+      } else {
+        toast.error("Unable to start payment. Please try again.");
+      }
+    } catch (error) {
+      console.error("Payment Error:", error);
+
+      toast.error(
+        error.response?.data?.message ||
+          "Unable to start payment. Please try again."
+      );
+    } finally {
+      setPayingId(null);
     }
   };
 
@@ -1028,6 +1059,10 @@ export default function DashboardPage() {
                     const isExpanded = expandedBooking === booking._id;
                     const canCancel = booking.bookingStatus === "Pending";
 
+                    const canPay =
+                      booking.bookingStatus === "Completed" &&
+                      booking.paymentStatus !== "Paid";
+
                     const packageName =
                       booking.packageName ||
                       booking.packageId?.name ||
@@ -1120,27 +1155,49 @@ export default function DashboardPage() {
                               )}
                             </button>
 
-                            {canCancel && (
-                              <button
-                                onClick={() =>
-                                  handleCancelBooking(booking._id)
-                                }
-                                disabled={cancellingId === booking._id}
-                                className="inline-flex items-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {cancellingId === booking._id ? (
-                                  <>
-                                    <span className="loading loading-spinner loading-xs" />
-                                    Cancelling...
-                                  </>
-                                ) : (
-                                  <>
-                                    <XCircle size={17} />
-                                    Cancel Booking
-                                  </>
-                                )}
-                              </button>
-                            )}
+                            <div className="flex flex-wrap items-center gap-3">
+                              {canPay && (
+                                <button
+                                  onClick={() => handlePayment(booking._id)}
+                                  disabled={payingId === booking._id}
+                                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {payingId === booking._id ? (
+                                    <>
+                                      <span className="loading loading-spinner loading-xs" />
+                                      Redirecting...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CreditCard size={17} />
+                                      Pay Now
+                                    </>
+                                  )}
+                                </button>
+                              )}
+
+                              {canCancel && (
+                                <button
+                                  onClick={() =>
+                                    handleCancelBooking(booking._id)
+                                  }
+                                  disabled={cancellingId === booking._id}
+                                  className="inline-flex items-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {cancellingId === booking._id ? (
+                                    <>
+                                      <span className="loading loading-spinner loading-xs" />
+                                      Cancelling...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <XCircle size={17} />
+                                      Cancel Booking
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -1227,15 +1284,43 @@ export default function DashboardPage() {
                               </div>
                             )}
 
-                            {booking.bookingStatus === "Completed" &&
-                              booking.paymentStatus !== "Paid" && (
-                                <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
-                                  <p className="text-sm font-semibold text-emerald-800">
-                                    Your event has been completed. Payment can
-                                    be made from the booking payment section.
-                                  </p>
+                            {canPay && (
+                              <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                                <p className="text-sm font-semibold text-emerald-800">
+                                  Your event has been completed. Please complete your payment.
+                                </p>
+
+                                <button
+                                  onClick={() => handlePayment(booking._id)}
+                                  disabled={payingId === booking._id}
+                                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {payingId === booking._id ? (
+                                    <>
+                                      <span className="loading loading-spinner loading-xs" />
+                                      Redirecting to Stripe...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CreditCard size={18} />
+                                      Pay {formatCurrency(booking.totalAmount)}
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            )}
+
+                            {booking.paymentStatus === "Paid" && (
+                              <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                                <div className="flex items-center gap-2 font-bold text-emerald-700">
+                                  <CheckCircle2 size={19} />
+                                  Payment Completed
                                 </div>
-                              )}
+                                <p className="mt-1 text-sm text-emerald-700">
+                                  Your payment has been successfully recorded.
+                                </p>
+                              </div>
+                            )}
 
                             {canCancel && (
                               <div className="mt-5 rounded-xl border border-amber-100 bg-amber-50 p-4">

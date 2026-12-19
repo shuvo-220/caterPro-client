@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -17,6 +18,23 @@ const Navbar = () => {
 
   const { data: session, isPending } = authClient.useSession();
   const user = session?.user;
+
+  // Role Based Dashboard Route
+  const getDashboardPath = () => {
+    const role = user?.role?.toLowerCase();
+
+    if (role === "admin") {
+      return "/dashboard/admin";
+    }
+
+    if (role === "manager") {
+      return "/dashboard/manager";
+    }
+
+    return "/dashboard/customer";
+  };
+
+  const dashboardPath = getDashboardPath();
 
   const navLinks = [
     { name: "Home", href: "/" },
@@ -79,7 +97,7 @@ const Navbar = () => {
           {!isPending &&
             (user ? (
               <Link
-                href="/dashboard"
+                href={dashboardPath}
                 className="group flex items-center gap-3 rounded-full border border-slate-200 bg-white py-1.5 pl-1.5 pr-4 transition hover:border-blue-200 hover:bg-blue-50/50"
               >
                 <div className="relative flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-sm font-bold text-white shadow-md shadow-blue-600/20">
@@ -91,8 +109,8 @@ const Navbar = () => {
                   <p className="truncate text-sm font-bold text-slate-800 transition group-hover:text-blue-600">
                     {user.name || user.email}
                   </p>
-                  <p className="text-[11px] font-medium text-slate-400">
-                    My Dashboard
+                  <p className="text-[11px] font-medium capitalize text-slate-400">
+                    {user.role || "customer"} Dashboard
                   </p>
                 </div>
 
@@ -159,7 +177,7 @@ const Navbar = () => {
               {!isPending &&
                 (user ? (
                   <Link
-                    href="/dashboard"
+                    href={dashboardPath}
                     onClick={closeMenu}
                     className="flex items-center gap-3 rounded-2xl border border-blue-100 bg-blue-50/60 p-3"
                   >
@@ -171,8 +189,8 @@ const Navbar = () => {
                       <p className="truncate text-sm font-bold text-slate-800">
                         {user.name || user.email}
                       </p>
-                      <p className="text-xs font-medium text-blue-600">
-                        Go to Dashboard
+                      <p className="text-xs font-medium capitalize text-blue-600">
+                        {user.role || "customer"} Dashboard
                       </p>
                     </div>
 
