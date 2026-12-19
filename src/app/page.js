@@ -6,6 +6,8 @@ import {
   Star,
   Utensils,
 } from "lucide-react";
+import CategorySection from "@/components/home/CategorySection";
+import FeaturedPackages from "@/components/home/FeaturedPackages";
 
 const HomePage = () => {
   return (
@@ -134,6 +136,8 @@ const HomePage = () => {
           </div>
         ))}
       </section>
+      <CategorySection />
+      <FeaturedPackages />
     </div>
   );
 };
