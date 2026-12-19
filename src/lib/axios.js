@@ -8,28 +8,30 @@ const api = axios.create({
   },
 });
 
-api.interceptors.request.use(
-  async (config) => {
-    try {
-      const response = await axios.get(
-        `${process.env.NEXT_PUBLIC_SERVER_URL}/api/auth/token`,
-        {
-          withCredentials: true,
-        }
-      );
-
-      const token = response.data.token;
-
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    } catch (error) {
-      console.error("JWT token retrieval failed:", error.message);
-    }
-
+api.interceptors.request.use(async (config) => {
+  // Server-side requests do not need browser JWT retrieval.
+  if (typeof window === "undefined") {
     return config;
-  },
-  (error) => Promise.reject(error)
-);
+  }
+
+  try {
+    const response = await axios.get(
+      `${process.env.NEXT_PUBLIC_SERVER_URL}/api/auth/token`,
+      {
+        withCredentials: true,
+      }
+    );
+
+    const token = response.data.token;
+
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Token may be unavailable when the user is not logged in.
+  }
+
+  return config;
+});
 
 export default api;
