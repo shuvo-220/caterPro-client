@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { toast } from "sonner";
 import { authClient } from "@/lib/auth-client";
 import api from "@/lib/axios";
 
@@ -19,15 +21,26 @@ import {
   PartyPopper,
   Wallet,
   ArrowUpRight,
+  Search,
+  Users,
+  Tag,
+  ArrowRight,
+  PackageOpen,
+  Eye,
+  ChevronDown,
+  ChevronUp,
+  MapPin,
+  CreditCard,
+  XCircle,
+  RefreshCw,
 } from "lucide-react";
 
-const formatCurrency = (amount) => {
-  return new Intl.NumberFormat("en-BD", {
+const formatCurrency = (amount) =>
+  new Intl.NumberFormat("en-BD", {
     style: "currency",
     currency: "BDT",
     maximumFractionDigits: 0,
   }).format(amount || 0);
-};
 
 const formatDate = (date) => {
   if (!date) return "N/A";
@@ -53,9 +66,20 @@ const getStatusStyle = (status) => {
   return styles[status] || "bg-gray-100 text-gray-700";
 };
 
+const getPaymentStyle = (status) => {
+  if (status === "Paid") {
+    return "bg-emerald-50 text-emerald-700";
+  }
+
+  if (status === "Pending") {
+    return "bg-amber-50 text-amber-700";
+  }
+
+  return "bg-gray-100 text-gray-700";
+};
+
 export default function DashboardPage() {
   const router = useRouter();
-
   const { data: session, isPending } = authClient.useSession();
 
   const [activeMenu, setActiveMenu] = useState("Overview");
@@ -65,34 +89,103 @@ export default function DashboardPage() {
   const [bookingsLoading, setBookingsLoading] = useState(true);
   const [bookingError, setBookingError] = useState("");
 
+  const [packages, setPackages] = useState([]);
+  const [packagesLoading, setPackagesLoading] = useState(false);
+  const [packageError, setPackageError] = useState("");
+  const [packageSearch, setPackageSearch] = useState("");
+
+  const [expandedBooking, setExpandedBooking] = useState(null);
+  const [cancellingId, setCancellingId] = useState(null);
+  const [bookingSearch, setBookingSearch] = useState("");
+  const [bookingFilter, setBookingFilter] = useState("All");
+
   const user = session?.user;
 
-  // Fetch Customer Bookings
+  // Fetch customer bookings
+  const fetchBookings = async () => {
+    try {
+      setBookingsLoading(true);
+      setBookingError("");
+
+      const response = await api.get("/bookings");
+      setBookings(response.data.bookings || []);
+    } catch (error) {
+      console.error("Booking fetch error:", error);
+
+      setBookingError(
+        error.response?.data?.message ||
+          "Unable to load your bookings. Please try again."
+      );
+    } finally {
+      setBookingsLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (isPending || !session?.user) return;
 
-    const fetchBookings = async () => {
+    fetchBookings();
+  }, [isPending, session?.user?.id]);
+
+  // Fetch available packages
+  useEffect(() => {
+    if (activeMenu !== "Explore Catering Packages" || !session?.user) {
+      return;
+    }
+
+    const fetchPackages = async () => {
       try {
-        setBookingsLoading(true);
-        setBookingError("");
+        setPackagesLoading(true);
+        setPackageError("");
 
-        const response = await api.get("/bookings");
+        const response = await api.get("/packages");
 
-        setBookings(response.data.bookings || []);
+        const availablePackages = (response.data.packages || []).filter(
+          (item) => item.isAvailable
+        );
+
+        setPackages(availablePackages);
       } catch (error) {
-        console.error("Booking fetch error:", error);
+        console.error("Package loading error:", error);
 
-        setBookingError(
-          error.response?.data?.message ||
-            "Unable to load your bookings. Please try again."
+        setPackageError(
+          error.response?.data?.message || "Unable to load packages."
         );
       } finally {
-        setBookingsLoading(false);
+        setPackagesLoading(false);
       }
     };
 
-    fetchBookings();
-  }, [isPending, session?.user?.id]);
+    fetchPackages();
+  }, [activeMenu, session?.user?.id]);
+
+  // Cancel pending booking
+  const handleCancelBooking = async (bookingId) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to cancel this booking?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setCancellingId(bookingId);
+
+      await api.patch(`/bookings/${bookingId}/cancel`);
+
+      toast.success("Booking cancelled successfully.");
+
+      setExpandedBooking(null);
+      await fetchBookings();
+    } catch (error) {
+      console.error("Booking cancellation error:", error);
+
+      toast.error(
+        error.response?.data?.message || "Unable to cancel this booking."
+      );
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   if (isPending) {
     return (
@@ -130,12 +223,12 @@ export default function DashboardPage() {
     "Explore Catering Packages":
       "Explore available catering packages and submit your booking requests.",
     "My Bookings":
-      "View your bookings, track event progress, and make payments after service completion.",
+      "View your bookings, track event progress, and manage your booking requests.",
     "Profile Management":
       "View and update your personal profile information.",
   };
 
-  // Dashboard Statistics
+  // Dashboard statistics
   const totalBookings = bookings.length;
 
   const pendingBookings = bookings.filter(
@@ -154,9 +247,30 @@ export default function DashboardPage() {
 
   const totalPaid = bookings
     .filter((booking) => booking.paymentStatus === "Paid")
-    .reduce((total, booking) => total + (booking.totalAmount || 0), 0);
+    .reduce(
+      (total, booking) => total + Number(booking.totalAmount || 0),
+      0
+    );
 
   const recentBookings = [...bookings].slice(0, 5);
+
+  const filteredPackages = packages.filter((item) =>
+    item.name?.toLowerCase().includes(packageSearch.toLowerCase())
+  );
+
+  const filteredBookings = bookings.filter((booking) => {
+    const packageName =
+      booking.packageName || booking.packageId?.name || "Catering Package";
+
+    const matchesSearch = packageName
+      .toLowerCase()
+      .includes(bookingSearch.toLowerCase());
+
+    const matchesFilter =
+      bookingFilter === "All" || booking.bookingStatus === bookingFilter;
+
+    return matchesSearch && matchesFilter;
+  });
 
   const stats = [
     {
@@ -198,6 +312,12 @@ export default function DashboardPage() {
   const handleMenuClick = (title) => {
     setActiveMenu(title);
     setSidebarOpen(false);
+  };
+
+  const toggleBookingDetails = (bookingId) => {
+    setExpandedBooking((current) =>
+      current === bookingId ? null : bookingId
+    );
   };
 
   return (
@@ -298,9 +418,9 @@ export default function DashboardPage() {
         </header>
 
         <section className="p-5 sm:p-8">
-          {activeMenu === "Overview" ? (
+          {/* OVERVIEW */}
+          {activeMenu === "Overview" && (
             <>
-              {/* Welcome Banner */}
               <div className="relative mb-8 overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-blue-950 p-7 text-white sm:p-9">
                 <div className="relative z-10">
                   <p className="text-sm font-bold uppercase tracking-widest text-blue-400">
@@ -342,9 +462,7 @@ export default function DashboardPage() {
                       className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
                     >
                       <div className="flex items-center justify-between">
-                        <div
-                          className={`rounded-xl p-3 ${stat.color}`}
-                        >
+                        <div className={`rounded-xl p-3 ${stat.color}`}>
                           <Icon size={22} />
                         </div>
 
@@ -378,7 +496,9 @@ export default function DashboardPage() {
                   </div>
 
                   <h3 className="mt-3 text-3xl font-extrabold text-slate-900">
-                    {bookingsLoading ? "Loading..." : formatCurrency(totalPaid)}
+                    {bookingsLoading
+                      ? "Loading..."
+                      : formatCurrency(totalPaid)}
                   </h3>
 
                   <p className="mt-2 text-sm text-slate-500">
@@ -425,9 +545,11 @@ export default function DashboardPage() {
                       size={42}
                       className="mx-auto text-slate-300"
                     />
+
                     <h4 className="mt-4 font-bold text-slate-800">
                       No Bookings Yet
                     </h4>
+
                     <p className="mt-2 text-sm text-slate-500">
                       You have not made any catering bookings yet.
                     </p>
@@ -526,18 +648,542 @@ export default function DashboardPage() {
                   })}
               </div>
             </>
-          ) : (
+          )}
+
+          {/* EXPLORE PACKAGES */}
+          {activeMenu === "Explore Catering Packages" && (
+            <div>
+              <div className="mb-8">
+                <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
+                  Discover Our Menu
+                </p>
+
+                <h2 className="mt-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+                  Explore Catering Packages
+                </h2>
+
+                <p className="mt-2 text-sm text-slate-500">
+                  Find the perfect catering package for your special event.
+                </p>
+              </div>
+
+              {/* Search */}
+              <div className="mb-8">
+                <div className="relative max-w-md">
+                  <Search
+                    size={19}
+                    className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+
+                  <input
+                    type="text"
+                    value={packageSearch}
+                    onChange={(e) => setPackageSearch(e.target.value)}
+                    placeholder="Search catering packages..."
+                    className="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-11 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                  />
+                </div>
+              </div>
+
+              {packagesLoading ? (
+                <div className="flex min-h-64 items-center justify-center">
+                  <span className="loading loading-spinner loading-lg text-blue-600" />
+                </div>
+              ) : packageError ? (
+                <div className="rounded-2xl border border-red-100 bg-red-50 p-8 text-center">
+                  <p className="font-semibold text-red-600">{packageError}</p>
+
+                  <button
+                    onClick={() => setActiveMenu("Overview")}
+                    className="mt-4 text-sm font-bold text-blue-600"
+                  >
+                    Back to Overview
+                  </button>
+                </div>
+              ) : filteredPackages.length === 0 ? (
+                <div className="rounded-2xl border border-slate-100 bg-white px-6 py-16 text-center shadow-sm">
+                  <PackageOpen
+                    size={45}
+                    className="mx-auto text-slate-300"
+                  />
+
+                  <h3 className="mt-4 text-lg font-bold text-slate-800">
+                    {packageSearch
+                      ? "No Matching Packages"
+                      : "No Packages Available"}
+                  </h3>
+
+                  <p className="mt-2 text-sm text-slate-500">
+                    {packageSearch
+                      ? "Try searching with a different package name."
+                      : "There are currently no available catering packages."}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-7 sm:grid-cols-2 xl:grid-cols-3">
+                  {filteredPackages.map((item) => (
+                    <div
+                      key={item._id}
+                      className="group overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl"
+                    >
+                      <div className="relative h-56 overflow-hidden bg-slate-100">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-slate-300">
+                            <PackageOpen size={48} />
+                          </div>
+                        )}
+
+                        <span className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-emerald-700 shadow-sm">
+                          Available
+                        </span>
+                      </div>
+
+                      <div className="p-6">
+                        <h3 className="text-xl font-bold text-slate-900">
+                          {item.name}
+                        </h3>
+
+                        <p className="mt-3 line-clamp-2 min-h-12 text-sm leading-6 text-slate-500">
+                          {item.description}
+                        </p>
+
+                        <div className="mt-5 flex flex-wrap gap-4 text-sm text-slate-500">
+                          <span className="flex items-center gap-2">
+                            <Users size={17} className="text-blue-600" />
+                            {item.minGuests} - {item.maxGuests} Guests
+                          </span>
+
+                          <span className="flex items-center gap-2">
+                            <Tag size={17} className="text-blue-600" />
+                            Per Person
+                          </span>
+                        </div>
+
+                        <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-5">
+                          <div>
+                            <p className="text-xs text-slate-400">
+                              Starting from
+                            </p>
+
+                            <p className="text-xl font-extrabold text-blue-600">
+                              {formatCurrency(item.pricePerPerson)}
+                            </p>
+                          </div>
+
+                          <Link
+                            href={`/packages/${item._id}`}
+                            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-blue-700"
+                          >
+                            Details
+                            <ArrowRight size={16} />
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* MY BOOKINGS */}
+          {activeMenu === "My Bookings" && (
+            <div>
+              <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
+                    Booking Management
+                  </p>
+
+                  <h2 className="mt-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+                    My Bookings
+                  </h2>
+
+                  <p className="mt-2 text-sm text-slate-500">
+                    View your booking history and track your event progress.
+                  </p>
+                </div>
+
+                <button
+                  onClick={fetchBookings}
+                  disabled={bookingsLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={16}
+                    className={bookingsLoading ? "animate-spin" : ""}
+                  />
+                  Refresh
+                </button>
+              </div>
+
+              {/* Booking Summary */}
+              <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                  <p className="text-sm text-slate-500">Total Bookings</p>
+                  <h3 className="mt-2 text-2xl font-extrabold text-slate-900">
+                    {bookings.length}
+                  </h3>
+                </div>
+
+                <div className="rounded-2xl border border-amber-100 bg-white p-5 shadow-sm">
+                  <p className="text-sm text-slate-500">Pending</p>
+                  <h3 className="mt-2 text-2xl font-extrabold text-amber-600">
+                    {pendingBookings}
+                  </h3>
+                </div>
+
+                <div className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
+                  <p className="text-sm text-slate-500">Ongoing</p>
+                  <h3 className="mt-2 text-2xl font-extrabold text-blue-600">
+                    {confirmedBookings}
+                  </h3>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm">
+                  <p className="text-sm text-slate-500">Completed</p>
+                  <h3 className="mt-2 text-2xl font-extrabold text-emerald-600">
+                    {completedBookings}
+                  </h3>
+                </div>
+              </div>
+
+              {/* Search and Filter */}
+              <div className="mb-6 flex flex-col gap-4 sm:flex-row">
+                <div className="relative flex-1">
+                  <Search
+                    size={18}
+                    className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+
+                  <input
+                    type="text"
+                    value={bookingSearch}
+                    onChange={(e) => setBookingSearch(e.target.value)}
+                    placeholder="Search by package name..."
+                    className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                  />
+                </div>
+
+                <select
+                  value={bookingFilter}
+                  onChange={(e) => setBookingFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 outline-none focus:border-blue-500"
+                >
+                  <option value="All">All Bookings</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Confirmed">Confirmed</option>
+                  <option value="Preparation">Preparation</option>
+                  <option value="In Progress">In Progress</option>
+                  <option value="Completed">Completed</option>
+                  <option value="Cancelled">Cancelled</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+              </div>
+
+              {bookingsLoading ? (
+                <div className="flex min-h-64 items-center justify-center rounded-2xl bg-white">
+                  <span className="loading loading-spinner loading-lg text-blue-600" />
+                </div>
+              ) : bookingError ? (
+                <div className="rounded-2xl border border-red-100 bg-red-50 p-8 text-center">
+                  <XCircle
+                    size={40}
+                    className="mx-auto text-red-500"
+                  />
+                  <p className="mt-3 font-semibold text-red-600">
+                    {bookingError}
+                  </p>
+                  <button
+                    onClick={fetchBookings}
+                    className="mt-4 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-bold text-white"
+                  >
+                    Try Again
+                  </button>
+                </div>
+              ) : filteredBookings.length === 0 ? (
+                <div className="rounded-2xl border border-slate-100 bg-white px-6 py-16 text-center shadow-sm">
+                  <CalendarDays
+                    size={48}
+                    className="mx-auto text-slate-300"
+                  />
+
+                  <h3 className="mt-4 text-lg font-bold text-slate-800">
+                    {bookings.length === 0
+                      ? "No Bookings Yet"
+                      : "No Matching Bookings"}
+                  </h3>
+
+                  <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
+                    {bookings.length === 0
+                      ? "You have not made any catering bookings yet. Explore our packages and make your first booking."
+                      : "No bookings match your current search or filter."}
+                  </p>
+
+                  {bookings.length === 0 && (
+                    <button
+                      onClick={() =>
+                        handleMenuClick("Explore Catering Packages")
+                      }
+                      className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700"
+                    >
+                      Explore Packages
+                      <ArrowRight size={17} />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {filteredBookings.map((booking) => {
+                    const isExpanded = expandedBooking === booking._id;
+                    const canCancel = booking.bookingStatus === "Pending";
+
+                    const packageName =
+                      booking.packageName ||
+                      booking.packageId?.name ||
+                      "Catering Package";
+
+                    return (
+                      <div
+                        key={booking._id}
+                        className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition hover:shadow-md"
+                      >
+                        {/* Booking Card */}
+                        <div className="p-5 sm:p-6">
+                          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+                            <div className="flex items-start gap-4">
+                              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                                <Package size={26} />
+                              </div>
+
+                              <div>
+                                <h3 className="text-lg font-extrabold text-slate-900">
+                                  {packageName}
+                                </h3>
+
+                                <p className="mt-1 text-xs text-slate-400">
+                                  Booking ID: {booking._id}
+                                </p>
+
+                                <div className="mt-3 flex flex-wrap gap-2">
+                                  <span
+                                    className={`rounded-full px-3 py-1 text-xs font-bold ${getStatusStyle(
+                                      booking.bookingStatus
+                                    )}`}
+                                  >
+                                    {booking.bookingStatus || "Unknown"}
+                                  </span>
+
+                                  <span
+                                    className={`rounded-full px-3 py-1 text-xs font-bold ${getPaymentStyle(
+                                      booking.paymentStatus
+                                    )}`}
+                                  >
+                                    Payment: {booking.paymentStatus || "Unpaid"}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:min-w-[390px]">
+                              <div>
+                                <p className="text-xs text-slate-400">
+                                  Event Date
+                                </p>
+                                <p className="mt-1 text-sm font-bold text-slate-800">
+                                  {formatDate(booking.eventDate)}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-xs text-slate-400">
+                                  Guest Count
+                                </p>
+                                <p className="mt-1 text-sm font-bold text-slate-800">
+                                  {booking.guestCount || 0} Guests
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-xs text-slate-400">
+                                  Total Amount
+                                </p>
+                                <p className="mt-1 text-sm font-extrabold text-blue-600">
+                                  {formatCurrency(booking.totalAmount)}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                            <button
+                              onClick={() =>
+                                toggleBookingDetails(booking._id)
+                              }
+                              className="inline-flex items-center gap-2 text-sm font-bold text-blue-600 hover:text-blue-700"
+                            >
+                              <Eye size={17} />
+                              {isExpanded ? "Hide Details" : "View Details"}
+                              {isExpanded ? (
+                                <ChevronUp size={17} />
+                              ) : (
+                                <ChevronDown size={17} />
+                              )}
+                            </button>
+
+                            {canCancel && (
+                              <button
+                                onClick={() =>
+                                  handleCancelBooking(booking._id)
+                                }
+                                disabled={cancellingId === booking._id}
+                                className="inline-flex items-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {cancellingId === booking._id ? (
+                                  <>
+                                    <span className="loading loading-spinner loading-xs" />
+                                    Cancelling...
+                                  </>
+                                ) : (
+                                  <>
+                                    <XCircle size={17} />
+                                    Cancel Booking
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Expanded Booking Details */}
+                        {isExpanded && (
+                          <div className="border-t border-slate-100 bg-slate-50 p-5 sm:p-6">
+                            <h4 className="mb-5 font-extrabold text-slate-900">
+                              Booking Details
+                            </h4>
+
+                            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                              <div className="rounded-xl bg-white p-4">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                                  <CalendarDays size={16} />
+                                  Event Date
+                                </div>
+                                <p className="mt-2 font-bold text-slate-800">
+                                  {formatDate(booking.eventDate)}
+                                </p>
+                              </div>
+
+                              <div className="rounded-xl bg-white p-4">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                                  <Users size={16} />
+                                  Guest Count
+                                </div>
+                                <p className="mt-2 font-bold text-slate-800">
+                                  {booking.guestCount || 0} Guests
+                                </p>
+                              </div>
+
+                              <div className="rounded-xl bg-white p-4">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                                  <Wallet size={16} />
+                                  Total Amount
+                                </div>
+                                <p className="mt-2 font-bold text-blue-600">
+                                  {formatCurrency(booking.totalAmount)}
+                                </p>
+                              </div>
+
+                              <div className="rounded-xl bg-white p-4">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                                  <MapPin size={16} />
+                                  Event Location
+                                </div>
+                                <p className="mt-2 font-bold text-slate-800">
+                                  {booking.eventLocation ||
+                                    booking.location ||
+                                    "Not specified"}
+                                </p>
+                              </div>
+
+                              <div className="rounded-xl bg-white p-4">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                                  <CreditCard size={16} />
+                                  Payment Status
+                                </div>
+                                <p className="mt-2 font-bold text-slate-800">
+                                  {booking.paymentStatus || "Unpaid"}
+                                </p>
+                              </div>
+
+                              <div className="rounded-xl bg-white p-4">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                                  <ClipboardList size={16} />
+                                  Booking Status
+                                </div>
+                                <p className="mt-2 font-bold text-slate-800">
+                                  {booking.bookingStatus || "Unknown"}
+                                </p>
+                              </div>
+                            </div>
+
+                            {booking.specialInstructions && (
+                              <div className="mt-5 rounded-xl bg-white p-4">
+                                <p className="text-xs font-semibold text-slate-400">
+                                  Special Instructions
+                                </p>
+                                <p className="mt-2 text-sm leading-6 text-slate-700">
+                                  {booking.specialInstructions}
+                                </p>
+                              </div>
+                            )}
+
+                            {booking.bookingStatus === "Completed" &&
+                              booking.paymentStatus !== "Paid" && (
+                                <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                                  <p className="text-sm font-semibold text-emerald-800">
+                                    Your event has been completed. Payment can
+                                    be made from the booking payment section.
+                                  </p>
+                                </div>
+                              )}
+
+                            {canCancel && (
+                              <div className="mt-5 rounded-xl border border-amber-100 bg-amber-50 p-4">
+                                <p className="text-sm text-amber-800">
+                                  This booking is waiting for approval. You can
+                                  cancel it while its status is Pending.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PROFILE MANAGEMENT */}
+          {activeMenu === "Profile Management" && (
             <div className="min-h-80 rounded-2xl border border-gray-200 bg-white p-7 shadow-sm sm:p-10">
               <h2 className="text-2xl font-extrabold text-slate-900">
-                {activeMenu}
+                Profile Management
               </h2>
 
               <p className="mt-3 leading-7 text-gray-500">
-                {descriptions[activeMenu]}
+                View and update your personal profile information.
               </p>
 
               <div className="mt-8 rounded-xl bg-blue-50 p-4 text-sm text-blue-700">
-                This section will be connected with the backend API.
+                Profile management will be connected next.
               </div>
             </div>
           )}
