@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -55,6 +56,11 @@ const formatDate = (date) => {
   });
 };
 
+const formatRole = (role) => {
+  if (!role) return "Customer";
+  return role.charAt(0).toUpperCase() + role.slice(1);
+};
+
 const getStatusStyle = (status) => {
   const styles = {
     Pending: "bg-amber-50 text-amber-700",
@@ -80,6 +86,9 @@ export default function DashboardPage() {
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
 
+  const user = session?.user;
+  const userRole = user?.role;
+
   const [activeMenu, setActiveMenu] = useState("Overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -97,20 +106,39 @@ export default function DashboardPage() {
   const [bookingSearch, setBookingSearch] = useState("");
   const [bookingFilter, setBookingFilter] = useState("All");
 
-  // Profile states
   const [profileName, setProfileName] = useState("");
   const [profileImage, setProfileImage] = useState("");
   const [profileSaving, setProfileSaving] = useState(false);
 
-  const user = session?.user;
-
-  // Load profile information from Better Auth session
+  // Role-based dashboard protection
   useEffect(() => {
-    if (user) {
+    if (isPending) return;
+
+    if (!user) {
+      router.replace("/login");
+      return;
+    }
+
+    if (!userRole) return;
+
+    if (userRole === "manager") {
+      router.replace("/dashboard/manager");
+      return;
+    }
+
+    if (userRole === "admin") {
+      router.replace("/dashboard/admin");
+      return;
+    }
+  }, [isPending, user?.id, userRole, router]);
+
+  // Load profile information
+  useEffect(() => {
+    if (user && userRole === "customer") {
       setProfileName(user.name || "");
       setProfileImage(user.image || "");
     }
-  }, [user?.id, user?.name, user?.image]);
+  }, [user?.id, user?.name, user?.image, userRole]);
 
   // Fetch customer bookings
   const fetchBookings = async () => {
@@ -133,14 +161,18 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    if (isPending || !session?.user) return;
+    if (isPending || !user || userRole !== "customer") return;
 
     fetchBookings();
-  }, [isPending, session?.user?.id]);
+  }, [isPending, user?.id, userRole]);
 
   // Fetch available packages
   useEffect(() => {
-    if (activeMenu !== "Explore Catering Packages" || !session?.user) {
+    if (
+      activeMenu !== "Explore Catering Packages" ||
+      !user ||
+      userRole !== "customer"
+    ) {
       return;
     }
 
@@ -168,7 +200,7 @@ export default function DashboardPage() {
     };
 
     fetchPackages();
-  }, [activeMenu, session?.user?.id]);
+  }, [activeMenu, user?.id, userRole]);
 
   // Cancel pending booking
   const handleCancelBooking = async (bookingId) => {
@@ -218,7 +250,6 @@ export default function DashboardPage() {
       if (response.data.success) {
         toast.success("Profile updated successfully.");
 
-        // Update the current session's user information locally
         await authClient.updateUser({
           name: profileName.trim(),
           image: profileImage.trim() || null,
@@ -235,7 +266,8 @@ export default function DashboardPage() {
     }
   };
 
-  if (isPending) {
+  // Wait for session and role verification
+  if (isPending || (user && !userRole)) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
         <span className="loading loading-spinner loading-lg text-blue-600" />
@@ -243,7 +275,7 @@ export default function DashboardPage() {
     );
   }
 
-  if (!session?.user) {
+  if (!user) {
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center">
         <h2 className="text-2xl font-bold text-slate-900">
@@ -259,6 +291,17 @@ export default function DashboardPage() {
       </div>
     );
   }
+
+  // Do not render customer dashboard for other roles
+  if (userRole !== "customer") {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center">
+        <span className="loading loading-spinner loading-lg text-blue-600" />
+      </div>
+    );
+  }
+
+  const roleLabel = formatRole(userRole);
 
   const menus = [
     { title: "Overview", icon: LayoutDashboard },
@@ -276,7 +319,6 @@ export default function DashboardPage() {
       "View and update your personal profile information.",
   };
 
-  // Dashboard statistics
   const totalBookings = bookings.length;
 
   const pendingBookings = bookings.filter(
@@ -353,7 +395,7 @@ export default function DashboardPage() {
 
   const handleLogout = async () => {
     await authClient.signOut();
-    router.push("/login");
+    router.replace("/login");
     router.refresh();
   };
 
@@ -400,7 +442,7 @@ export default function DashboardPage() {
 
         <div className="border-b border-slate-800 px-6 py-5">
           <p className="font-bold">{user.name || "Customer"}</p>
-          <p className="mt-1 text-xs text-blue-400">Customer</p>
+          <p className="mt-1 text-xs text-blue-400">{roleLabel}</p>
         </div>
 
         <nav className="flex-1 space-y-2 px-4 py-6">
@@ -452,7 +494,7 @@ export default function DashboardPage() {
                 {activeMenu}
               </h1>
               <p className="hidden text-sm text-gray-500 sm:block">
-                Customer Dashboard
+                {roleLabel} Dashboard
               </p>
             </div>
           </div>
@@ -472,7 +514,7 @@ export default function DashboardPage() {
               <div className="relative mb-8 overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-blue-950 p-7 text-white sm:p-9">
                 <div className="relative z-10">
                   <p className="text-sm font-bold uppercase tracking-widest text-blue-400">
-                    Customer Dashboard
+                    {roleLabel} Dashboard
                   </p>
 
                   <h2 className="mt-3 text-2xl font-extrabold sm:text-3xl">
@@ -1172,13 +1214,15 @@ export default function DashboardPage() {
                               </div>
                             </div>
 
-                            {booking.specialInstructions && (
+                            {(booking.specialRequirements ||
+                              booking.specialInstructions) && (
                               <div className="mt-5 rounded-xl bg-white p-4">
                                 <p className="text-xs font-semibold text-slate-400">
-                                  Special Instructions
+                                  Special Requirements
                                 </p>
                                 <p className="mt-2 text-sm leading-6 text-slate-700">
-                                  {booking.specialInstructions}
+                                  {booking.specialRequirements ||
+                                    booking.specialInstructions}
                                 </p>
                               </div>
                             )}
@@ -1255,7 +1299,7 @@ export default function DashboardPage() {
                   </p>
 
                   <span className="mt-4 inline-flex rounded-full bg-blue-50 px-4 py-1.5 text-xs font-bold text-blue-700">
-                    Customer Account
+                    {roleLabel} Account
                   </span>
                 </div>
 

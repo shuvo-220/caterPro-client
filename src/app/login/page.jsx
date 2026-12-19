@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -9,6 +10,7 @@ import { UtensilsCrossed, Mail, Lock, LogIn } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -29,8 +31,33 @@ export default function LoginPage() {
         return;
       }
 
+      // Get the latest authenticated session
+      const { data: sessionData, error: sessionError } =
+        await authClient.getSession();
+
+      if (sessionError || !sessionData?.user) {
+        toast.error("Unable to retrieve your account information.");
+        return;
+      }
+
+      const role = sessionData.user.role?.toLowerCase();
+
+      const dashboardRoutes = {
+        customer: "/dashboard/customer",
+        manager: "/dashboard/manager",
+        admin: "/dashboard/admin",
+      };
+
+      const destination = dashboardRoutes[role];
+
+      if (!destination) {
+        toast.error("Your account role could not be identified.");
+        return;
+      }
+
       toast.success("Login successful!");
-      router.push("/");
+
+      router.replace(destination);
       router.refresh();
     } catch (error) {
       toast.error(error.message || "Something went wrong");
