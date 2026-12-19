@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -34,6 +33,7 @@ import {
   CreditCard,
   XCircle,
   RefreshCw,
+  ReceiptText,
   Save,
   Camera,
   Mail,
@@ -105,6 +105,10 @@ export default function DashboardPage() {
   const [cancellingId, setCancellingId] = useState(null);
   const [payingId, setPayingId] = useState(null);
 
+  const [paymentHistory, setPaymentHistory] = useState([]);
+  const [paymentHistoryLoading, setPaymentHistoryLoading] = useState(false);
+  const [paymentHistoryError, setPaymentHistoryError] = useState("");
+
   const [bookingSearch, setBookingSearch] = useState("");
   const [bookingFilter, setBookingFilter] = useState("All");
 
@@ -167,6 +171,32 @@ export default function DashboardPage() {
 
     fetchBookings();
   }, [isPending, user?.id, userRole]);
+
+  // Fetch customer payment history
+  const fetchPaymentHistory = async () => {
+    try {
+      setPaymentHistoryLoading(true);
+      setPaymentHistoryError("");
+
+      const response = await api.get("/payments/history");
+      setPaymentHistory(response.data.transactions || []);
+    } catch (error) {
+      console.error("Payment history fetch error:", error);
+      setPaymentHistoryError(
+        error.response?.data?.message ||
+          "Unable to load payment history. Please try again."
+      );
+    } finally {
+      setPaymentHistoryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isPending || !user || userRole !== "customer") return;
+    if (activeMenu !== "Payment History") return;
+
+    fetchPaymentHistory();
+  }, [activeMenu, isPending, user?.id, userRole]);
 
   // Fetch available packages
   useEffect(() => {
@@ -338,6 +368,7 @@ export default function DashboardPage() {
     { title: "Overview", icon: LayoutDashboard },
     { title: "Explore Catering Packages", icon: Package },
     { title: "My Bookings", icon: CalendarDays },
+    { title: "Payment History", icon: ReceiptText },
     { title: "Profile Management", icon: UserRound },
   ];
 
@@ -346,6 +377,8 @@ export default function DashboardPage() {
       "Explore available catering packages and submit your booking requests.",
     "My Bookings":
       "View your bookings, track event progress, and manage your booking requests.",
+    "Payment History":
+      "View your completed payments, transaction details, and payment dates.",
     "Profile Management":
       "View and update your personal profile information.",
   };
@@ -1336,6 +1369,193 @@ export default function DashboardPage() {
                     );
                   })}
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* PAYMENT HISTORY */}
+          {activeMenu === "Payment History" && (
+            <div>
+              <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
+                    Transactions
+                  </p>
+                  <h2 className="mt-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+                    Payment History
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-500">
+                    Review payments made for your completed catering events.
+                  </p>
+                </div>
+
+                <button
+                  onClick={fetchPaymentHistory}
+                  disabled={paymentHistoryLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={16}
+                    className={paymentHistoryLoading ? "animate-spin" : ""}
+                  />
+                  Refresh
+                </button>
+              </div>
+
+              {paymentHistoryLoading ? (
+                <div className="flex min-h-64 items-center justify-center rounded-2xl bg-white">
+                  <span className="loading loading-spinner loading-lg text-blue-600" />
+                </div>
+              ) : paymentHistoryError ? (
+                <div className="rounded-2xl border border-red-100 bg-red-50 p-8 text-center">
+                  <XCircle size={40} className="mx-auto text-red-500" />
+                  <p className="mt-3 font-semibold text-red-600">
+                    {paymentHistoryError}
+                  </p>
+                  <button
+                    onClick={fetchPaymentHistory}
+                    className="mt-4 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-bold text-white"
+                  >
+                    Try Again
+                  </button>
+                </div>
+              ) : paymentHistory.length === 0 ? (
+                <div className="rounded-2xl border border-slate-100 bg-white px-6 py-16 text-center shadow-sm">
+                  <ReceiptText size={48} className="mx-auto text-slate-300" />
+                  <h3 className="mt-4 text-lg font-bold text-slate-800">
+                    No Payments Yet
+                  </h3>
+                  <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
+                    Your completed payment transactions will appear here after
+                    you pay for a completed booking.
+                  </p>
+                  <button
+                    onClick={() => handleMenuClick("My Bookings")}
+                    className="mt-5 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700"
+                  >
+                    View My Bookings
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-6 grid gap-4 sm:grid-cols-2">
+                    <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                      <p className="text-sm text-slate-500">
+                        Total Transactions
+                      </p>
+                      <h3 className="mt-2 text-2xl font-extrabold text-slate-900">
+                        {paymentHistory.length}
+                      </h3>
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm">
+                      <p className="text-sm text-slate-500">
+                        Total Amount Paid
+                      </p>
+                      <h3 className="mt-2 text-2xl font-extrabold text-emerald-600">
+                        {formatCurrency(
+                          paymentHistory
+                            .filter((item) => item.paymentStatus === "Paid")
+                            .reduce(
+                              (total, item) =>
+                                total + Number(item.amount || 0),
+                              0
+                            )
+                        )}
+                      </h3>
+                    </div>
+                  </div>
+
+                  <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
+                    <div className="border-b border-slate-100 p-5 sm:p-6">
+                      <h3 className="text-lg font-extrabold text-slate-900">
+                        Transaction Records
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-500">
+                        Your payment records are listed below.
+                      </p>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[850px] text-left">
+                        <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                          <tr>
+                            <th className="px-5 py-4 font-bold">Package</th>
+                            <th className="px-5 py-4 font-bold">Event Date</th>
+                            <th className="px-5 py-4 font-bold">Amount</th>
+                            <th className="px-5 py-4 font-bold">
+                              Transaction ID
+                            </th>
+                            <th className="px-5 py-4 font-bold">Status</th>
+                            <th className="px-5 py-4 font-bold">Paid Date</th>
+                          </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-slate-100">
+                          {paymentHistory.map((transaction) => {
+                            const booking = transaction.bookingId || {};
+                            const transactionKey =
+                              transaction._id || transaction.stripeSessionId;
+
+                            return (
+                              <tr
+                                key={transactionKey}
+                                className="hover:bg-slate-50"
+                              >
+                                <td className="px-5 py-4">
+                                  <p className="font-bold text-slate-800">
+                                    {booking.packageName ||
+                                      booking.packageId?.name ||
+                                      "Catering Package"}
+                                  </p>
+                                  <p className="mt-1 text-xs text-slate-400">
+                                    {booking.guestCount
+                                      ? `${booking.guestCount} guests`
+                                      : "Booking payment"}
+                                  </p>
+                                </td>
+
+                                <td className="px-5 py-4 text-sm text-slate-600">
+                                  {formatDate(booking.eventDate)}
+                                </td>
+
+                                <td className="px-5 py-4 text-sm font-extrabold text-slate-800">
+                                  {formatCurrency(transaction.amount)}
+                                </td>
+
+                                <td className="px-5 py-4 text-xs font-medium text-slate-600">
+                                  <span
+                                    className="block max-w-48 truncate"
+                                    title={
+                                      transaction.transactionId || "Pending"
+                                    }
+                                  >
+                                    {transaction.transactionId ||
+                                      "Not available"}
+                                  </span>
+                                </td>
+
+                                <td className="px-5 py-4">
+                                  <span
+                                    className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${getPaymentStyle(
+                                      transaction.paymentStatus
+                                    )}`}
+                                  >
+                                    {transaction.paymentStatus || "Pending"}
+                                  </span>
+                                </td>
+
+                                <td className="px-5 py-4 text-sm text-slate-600">
+                                  {formatDate(transaction.paidAt)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           )}
