@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import CategorySection from "@/components/home/CategorySection";
 import FeaturedPackages from "@/components/home/FeaturedPackages";
+import ReviewSection from "@/components/home/ReviewSection";
+import ReviewForm from "@/components/home/ReviewForm";
 
 const HomePage = () => {
   return (
@@ -138,6 +140,8 @@ const HomePage = () => {
       </section>
       <CategorySection />
       <FeaturedPackages />
+      <ReviewSection />
+      <ReviewForm />
     </div>
   );
 };

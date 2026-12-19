@@ -8,4 +8,28 @@ const api = axios.create({
   },
 });
 
+api.interceptors.request.use(
+  async (config) => {
+    try {
+      const response = await axios.get(
+        `${process.env.NEXT_PUBLIC_SERVER_URL}/api/auth/token`,
+        {
+          withCredentials: true,
+        }
+      );
+
+      const token = response.data.token;
+
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+    } catch (error) {
+      console.error("JWT token retrieval failed:", error.message);
+    }
+
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
 export default api;
