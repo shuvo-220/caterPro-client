@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -21,19 +20,26 @@ import {
   Clock,
   CheckCircle,
   Loader2,
+  Package,
+  Eye,
+  Pencil,
+  Trash2,
+  XCircle,
+  Save,
+  Utensils,
+  Tag,
 } from "lucide-react";
 
 import { authClient } from "@/lib/auth-client";
 import api from "@/lib/axios";
 import { toast } from "sonner";
 
-const formatCurrency = (amount) => {
-  return new Intl.NumberFormat("en-BD", {
+const formatCurrency = (amount) =>
+  new Intl.NumberFormat("en-BD", {
     style: "currency",
     currency: "BDT",
     maximumFractionDigits: 0,
   }).format(Number(amount) || 0);
-};
 
 const formatDate = (date) => {
   if (!date) return "N/A";
@@ -59,9 +65,7 @@ const getInitials = (name) => {
 const statusColor = (status) => {
   const value = String(status || "").toLowerCase();
 
-  if (
-    ["completed", "paid", "confirmed", "active"].includes(value)
-  ) {
+  if (["completed", "paid", "confirmed", "active"].includes(value)) {
     return "bg-green-100 text-green-700";
   }
 
@@ -72,7 +76,9 @@ const statusColor = (status) => {
   }
 
   if (
-    ["rejected", "cancelled", "failed", "inactive", "refunded"].includes(value)
+    ["rejected", "cancelled", "failed", "inactive", "refunded"].includes(
+      value
+    )
   ) {
     return "bg-red-100 text-red-700";
   }
@@ -82,7 +88,6 @@ const statusColor = (status) => {
 
 export default function AdminDashboard() {
   const router = useRouter();
-
   const { data: session, isPending } = authClient.useSession();
 
   const user = session?.user;
@@ -93,6 +98,7 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [packages, setPackages] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState("");
@@ -100,7 +106,13 @@ export default function AdminDashboard() {
   const [userSearch, setUserSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
 
-  // Authentication and role check
+  const [packageSearch, setPackageSearch] = useState("");
+  const [packageFilter, setPackageFilter] = useState("all");
+
+  const [selectedPackage, setSelectedPackage] = useState(null);
+  const [editingPackage, setEditingPackage] = useState(null);
+
+  // Authentication
   useEffect(() => {
     if (isPending) return;
 
@@ -110,32 +122,37 @@ export default function AdminDashboard() {
     }
 
     if (user.role !== "admin") {
-      if (user.role === "manager") {
-        router.replace("/dashboard/manager");
-      } else {
-        router.replace("/dashboard/customer");
-      }
+      router.replace(
+        user.role === "manager"
+          ? "/dashboard/manager"
+          : "/dashboard/customer"
+      );
     }
   }, [user, isPending, router]);
 
-  // Fetch dashboard data
+  // Fetch Dashboard Data
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
 
-      const [usersResponse, bookingsResponse, paymentsResponse] =
-        await Promise.all([
-          api.get("/users"),
-          api.get("/bookings"),
-          api.get("/payments/history"),
-        ]);
+      const [
+        usersResponse,
+        bookingsResponse,
+        paymentsResponse,
+        packagesResponse,
+      ] = await Promise.all([
+        api.get("/users"),
+        api.get("/bookings"),
+        api.get("/payments/history"),
+        api.get("/packages/admin/all"),
+      ]);
 
       setUsers(usersResponse.data?.users || []);
       setBookings(bookingsResponse.data?.bookings || []);
       setTransactions(paymentsResponse.data?.transactions || []);
+      setPackages(packagesResponse.data?.packages || []);
     } catch (error) {
       console.error("Admin Dashboard Error:", error);
-
       toast.error(
         error.response?.data?.message ||
           "Failed to load dashboard data"
@@ -151,7 +168,7 @@ export default function AdminDashboard() {
     }
   }, [user?.role]);
 
-  // User statistics
+  // Statistics
   const totalUsers = users.length;
 
   const totalCustomers = users.filter(
@@ -170,7 +187,6 @@ export default function AdminDashboard() {
     (item) => item.role === "manager" && item.isActive === false
   ).length;
 
-  // Booking statistics
   const totalBookings = bookings.length;
 
   const pendingBookings = bookings.filter(
@@ -188,7 +204,6 @@ export default function AdminDashboard() {
       String(item.bookingStatus).toLowerCase() === "completed"
   ).length;
 
-  // Revenue from paid transactions
   const paidTransactions = transactions.filter(
     (item) =>
       String(item.paymentStatus).toLowerCase() === "paid"
@@ -199,7 +214,7 @@ export default function AdminDashboard() {
     0
   );
 
-  // User filtering
+  // Filter Users
   const filteredUsers = useMemo(() => {
     return users.filter((item) => {
       const search = userSearch.toLowerCase();
@@ -215,7 +230,26 @@ export default function AdminDashboard() {
     });
   }, [users, userSearch, roleFilter]);
 
-  // Update user role
+  // Filter Packages
+  const filteredPackages = useMemo(() => {
+    return packages.filter((item) => {
+      const search = packageSearch.toLowerCase();
+
+      const matchesSearch =
+        (item.name || "").toLowerCase().includes(search) ||
+        (item.businessName || "").toLowerCase().includes(search) ||
+        (item.slug || "").toLowerCase().includes(search);
+
+      const matchesStatus =
+        packageFilter === "all" ||
+        (packageFilter === "available" && item.isAvailable !== false) ||
+        (packageFilter === "unavailable" && item.isAvailable === false);
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [packages, packageSearch, packageFilter]);
+
+  // Change User Role
   const handleRoleChange = async (userId, newRole) => {
     if (!userId || !newRole) return;
 
@@ -224,11 +258,13 @@ export default function AdminDashboard() {
       return;
     }
 
-    const confirmed = window.confirm(
-      `Are you sure you want to change this user's role to ${newRole}?`
-    );
-
-    if (!confirmed) return;
+    if (
+      !window.confirm(
+        `Are you sure you want to change this user's role to ${newRole}?`
+      )
+    ) {
+      return;
+    }
 
     try {
       setActionLoading(userId);
@@ -257,18 +293,20 @@ export default function AdminDashboard() {
     }
   };
 
-  // Activate / deactivate manager
+  // Manager Status
   const handleManagerStatus = async (manager) => {
     const userId = manager._id || manager.id;
     const newStatus = manager.isActive === false;
 
     const action = newStatus ? "activate" : "deactivate";
 
-    const confirmed = window.confirm(
-      `Are you sure you want to ${action} ${manager.name}?`
-    );
-
-    if (!confirmed) return;
+    if (
+      !window.confirm(
+        `Are you sure you want to ${action} ${manager.name}?`
+      )
+    ) {
+      return;
+    }
 
     try {
       setActionLoading(userId);
@@ -300,6 +338,104 @@ export default function AdminDashboard() {
     }
   };
 
+  // Delete Package
+  const handleDeletePackage = async (packageData) => {
+    const packageId = packageData._id || packageData.id;
+
+    if (
+      !window.confirm(
+        `Are you sure you want to permanently delete "${packageData.name}"?`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setActionLoading(packageId);
+
+      const response = await api.delete(`/packages/${packageId}`);
+
+      if (response.data?.success) {
+        setPackages((previous) =>
+          previous.filter(
+            (item) => (item._id || item.id) !== packageId
+          )
+        );
+
+        setSelectedPackage(null);
+        toast.success(
+          response.data.message || "Package deleted successfully"
+        );
+      }
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message ||
+          "Failed to delete package. It may have existing bookings."
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  // Update Package
+  const handleUpdatePackage = async (event) => {
+    event.preventDefault();
+
+    if (!editingPackage) return;
+
+    const packageId = editingPackage._id || editingPackage.id;
+
+    try {
+      setActionLoading(packageId);
+
+      const payload = {
+        name: editingPackage.name,
+        slug: editingPackage.slug,
+        description: editingPackage.description,
+        image: editingPackage.image,
+        businessName: editingPackage.businessName,
+        pricePerPerson: Number(editingPackage.pricePerPerson),
+        minGuests: Number(editingPackage.minGuests),
+        maxGuests:
+          editingPackage.maxGuests === ""
+            ? ""
+            : Number(editingPackage.maxGuests),
+        isAvailable: editingPackage.isAvailable,
+        isFeatured: editingPackage.isFeatured,
+      };
+
+      const response = await api.put(
+        `/packages/${packageId}`,
+        payload
+      );
+
+      if (response.data?.success) {
+        const updatedPackage = response.data.package;
+
+        setPackages((previous) =>
+          previous.map((item) =>
+            (item._id || item.id) === packageId
+              ? { ...item, ...updatedPackage }
+              : item
+          )
+        );
+
+        setEditingPackage(null);
+        setSelectedPackage(null);
+
+        toast.success(
+          response.data.message || "Package updated successfully"
+        );
+      }
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Failed to update package"
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
   // Logout
   const handleLogout = async () => {
     try {
@@ -312,31 +448,12 @@ export default function AdminDashboard() {
   };
 
   const menuItems = [
-    {
-      id: "overview",
-      label: "Overview",
-      icon: LayoutDashboard,
-    },
-    {
-      id: "users",
-      label: "User Management",
-      icon: Users,
-    },
-    {
-      id: "managers",
-      label: "Manager Management",
-      icon: UserRound,
-    },
-    {
-      id: "bookings",
-      label: "Booking Management",
-      icon: CalendarDays,
-    },
-    {
-      id: "payments",
-      label: "Payment History",
-      icon: CreditCard,
-    },
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "users", label: "User Management", icon: Users },
+    { id: "managers", label: "Manager Management", icon: UserRound },
+    { id: "packages", label: "Manage Packages", icon: Package },
+    { id: "bookings", label: "Booking Management", icon: CalendarDays },
+    { id: "payments", label: "Payment History", icon: CreditCard },
   ];
 
   const changeMenu = (menu) => {
@@ -378,7 +495,6 @@ export default function AdminDashboard() {
       </div>
 
       <div className="flex min-h-screen">
-        {/* Mobile Overlay */}
         {sidebarOpen && (
           <div
             onClick={() => setSidebarOpen(false)}
@@ -392,7 +508,6 @@ export default function AdminDashboard() {
             sidebarOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
-          {/* Logo */}
           <div className="flex h-20 items-center gap-3 border-b border-white/10 px-7">
             <div className="rounded-xl bg-blue-600 p-2.5">
               <ShieldCheck size={25} />
@@ -404,7 +519,6 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* Admin Profile */}
           <div className="mx-5 mt-6 flex items-center gap-3 rounded-xl bg-white/5 p-4">
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-600 text-sm font-bold">
               {getInitials(user.name)}
@@ -420,8 +534,7 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* Menu */}
-          <div className="mt-8 flex-1 px-5">
+          <div className="mt-8 flex-1 overflow-y-auto px-5">
             <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-gray-500">
               Main Menu
             </p>
@@ -449,7 +562,6 @@ export default function AdminDashboard() {
             </nav>
           </div>
 
-          {/* Logout */}
           <div className="border-t border-white/10 p-5">
             <button
               onClick={handleLogout}
@@ -463,7 +575,6 @@ export default function AdminDashboard() {
 
         {/* Main Content */}
         <main className="min-w-0 flex-1">
-          {/* Topbar */}
           <header className="hidden items-center justify-between border-b border-gray-200 bg-white px-8 py-5 lg:flex">
             <div>
               <h1 className="text-xl font-bold text-gray-800">
@@ -494,7 +605,6 @@ export default function AdminDashboard() {
           </header>
 
           <div className="p-4 sm:p-6 lg:p-8">
-            {/* Mobile Page Heading */}
             <div className="mb-6 flex items-center justify-between lg:hidden">
               <div>
                 <h1 className="text-xl font-bold text-gray-800">
@@ -540,7 +650,6 @@ export default function AdminDashboard() {
                       </p>
                     </div>
 
-                    {/* Statistics */}
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
                       {[
                         {
@@ -566,6 +675,12 @@ export default function AdminDashboard() {
                           value: totalBookings,
                           icon: CalendarDays,
                           color: "bg-green-100 text-green-600",
+                        },
+                        {
+                          title: "Total Packages",
+                          value: packages.length,
+                          icon: Package,
+                          color: "bg-indigo-100 text-indigo-600",
                         },
                       ].map((stat) => {
                         const Icon = stat.icon;
@@ -594,7 +709,6 @@ export default function AdminDashboard() {
                       })}
                     </div>
 
-                    {/* More Statistics */}
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                       <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
                         <div className="flex items-center justify-between">
@@ -644,7 +758,6 @@ export default function AdminDashboard() {
                       </div>
                     </div>
 
-                    {/* Booking Summary */}
                     <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
                       <h3 className="text-lg font-bold text-gray-800">
                         Booking Summary
@@ -697,7 +810,6 @@ export default function AdminDashboard() {
                       </div>
                     </div>
 
-                    {/* Recent Bookings */}
                     <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
                       <div className="flex items-center justify-between border-b border-gray-100 px-6 py-5">
                         <h3 className="font-bold text-gray-800">
@@ -721,21 +833,11 @@ export default function AdminDashboard() {
                           <table className="w-full min-w-[650px] text-left text-sm">
                             <thead className="bg-gray-50 text-gray-500">
                               <tr>
-                                <th className="px-6 py-4 font-medium">
-                                  Package
-                                </th>
-                                <th className="px-6 py-4 font-medium">
-                                  Customer
-                                </th>
-                                <th className="px-6 py-4 font-medium">
-                                  Event Date
-                                </th>
-                                <th className="px-6 py-4 font-medium">
-                                  Status
-                                </th>
-                                <th className="px-6 py-4 font-medium">
-                                  Amount
-                                </th>
+                                <th className="px-6 py-4 font-medium">Package</th>
+                                <th className="px-6 py-4 font-medium">Customer</th>
+                                <th className="px-6 py-4 font-medium">Event Date</th>
+                                <th className="px-6 py-4 font-medium">Status</th>
+                                <th className="px-6 py-4 font-medium">Amount</th>
                               </tr>
                             </thead>
 
@@ -821,18 +923,10 @@ export default function AdminDashboard() {
                         <table className="w-full min-w-[750px] text-left text-sm">
                           <thead className="bg-gray-50 text-gray-500">
                             <tr>
-                              <th className="rounded-l-lg px-5 py-4 font-medium">
-                                User
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Joined
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Role
-                              </th>
-                              <th className="rounded-r-lg px-5 py-4 font-medium">
-                                Change Role
-                              </th>
+                              <th className="rounded-l-lg px-5 py-4 font-medium">User</th>
+                              <th className="px-5 py-4 font-medium">Joined</th>
+                              <th className="px-5 py-4 font-medium">Role</th>
+                              <th className="rounded-r-lg px-5 py-4 font-medium">Change Role</th>
                             </tr>
                           </thead>
 
@@ -885,19 +979,12 @@ export default function AdminDashboard() {
                                         userId === user.id
                                       }
                                       onChange={(e) =>
-                                        handleRoleChange(
-                                          userId,
-                                          e.target.value
-                                        )
+                                        handleRoleChange(userId, e.target.value)
                                       }
                                       className="rounded-lg border border-gray-200 px-3 py-2 text-xs outline-none focus:border-blue-500 disabled:cursor-not-allowed disabled:bg-gray-100"
                                     >
-                                      <option value="customer">
-                                        Customer
-                                      </option>
-                                      <option value="manager">
-                                        Manager
-                                      </option>
+                                      <option value="customer">Customer</option>
+                                      <option value="manager">Manager</option>
                                       <option value="admin">Admin</option>
                                     </select>
 
@@ -938,27 +1025,21 @@ export default function AdminDashboard() {
 
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                       <div className="rounded-2xl bg-white p-5 shadow-sm">
-                        <p className="text-sm text-gray-500">
-                          Total Managers
-                        </p>
+                        <p className="text-sm text-gray-500">Total Managers</p>
                         <h3 className="mt-2 text-3xl font-bold text-gray-800">
                           {totalManagers}
                         </h3>
                       </div>
 
                       <div className="rounded-2xl bg-white p-5 shadow-sm">
-                        <p className="text-sm text-gray-500">
-                          Active Managers
-                        </p>
+                        <p className="text-sm text-gray-500">Active Managers</p>
                         <h3 className="mt-2 text-3xl font-bold text-green-600">
                           {activeManagers}
                         </h3>
                       </div>
 
                       <div className="rounded-2xl bg-white p-5 shadow-sm">
-                        <p className="text-sm text-gray-500">
-                          Inactive Managers
-                        </p>
+                        <p className="text-sm text-gray-500">Inactive Managers</p>
                         <h3 className="mt-2 text-3xl font-bold text-red-600">
                           {inactiveManagers}
                         </h3>
@@ -967,27 +1048,17 @@ export default function AdminDashboard() {
 
                     <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
                       <div className="border-b border-gray-100 px-6 py-5">
-                        <h3 className="font-bold text-gray-800">
-                          All Managers
-                        </h3>
+                        <h3 className="font-bold text-gray-800">All Managers</h3>
                       </div>
 
                       <div className="overflow-x-auto">
                         <table className="w-full min-w-[700px] text-left text-sm">
                           <thead className="bg-gray-50 text-gray-500">
                             <tr>
-                              <th className="px-6 py-4 font-medium">
-                                Manager
-                              </th>
-                              <th className="px-6 py-4 font-medium">
-                                Joined
-                              </th>
-                              <th className="px-6 py-4 font-medium">
-                                Status
-                              </th>
-                              <th className="px-6 py-4 font-medium">
-                                Action
-                              </th>
+                              <th className="px-6 py-4 font-medium">Manager</th>
+                              <th className="px-6 py-4 font-medium">Joined</th>
+                              <th className="px-6 py-4 font-medium">Status</th>
+                              <th className="px-6 py-4 font-medium">Action</th>
                             </tr>
                           </thead>
 
@@ -995,17 +1066,11 @@ export default function AdminDashboard() {
                             {users
                               .filter((item) => item.role === "manager")
                               .map((manager) => {
-                                const managerId =
-                                  manager._id || manager.id;
-
-                                const isActive =
-                                  manager.isActive !== false;
+                                const managerId = manager._id || manager.id;
+                                const isActive = manager.isActive !== false;
 
                                 return (
-                                  <tr
-                                    key={managerId}
-                                    className="hover:bg-gray-50"
-                                  >
+                                  <tr key={managerId} className="hover:bg-gray-50">
                                     <td className="px-6 py-4">
                                       <div className="flex items-center gap-3">
                                         {manager.image ? (
@@ -1049,12 +1114,8 @@ export default function AdminDashboard() {
 
                                     <td className="px-6 py-4">
                                       <button
-                                        disabled={
-                                          actionLoading === managerId
-                                        }
-                                        onClick={() =>
-                                          handleManagerStatus(manager)
-                                        }
+                                        disabled={actionLoading === managerId}
+                                        onClick={() => handleManagerStatus(manager)}
                                         className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
                                           isActive
                                             ? "bg-red-50 text-red-600 hover:bg-red-100"
@@ -1062,16 +1123,12 @@ export default function AdminDashboard() {
                                         }`}
                                       >
                                         {actionLoading === managerId ? (
-                                          <Loader2
-                                            size={14}
-                                            className="animate-spin"
-                                          />
+                                          <Loader2 size={14} className="animate-spin" />
                                         ) : isActive ? (
                                           <UserX size={14} />
                                         ) : (
                                           <UserCheck size={14} />
                                         )}
-
                                         {isActive ? "Deactivate" : "Activate"}
                                       </button>
                                     </td>
@@ -1091,6 +1148,215 @@ export default function AdminDashboard() {
                   </div>
                 )}
 
+                {/* MANAGE PACKAGES */}
+                {activeMenu === "packages" && (
+                  <div className="space-y-6">
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                      <div>
+                        <h2 className="text-2xl font-bold text-gray-800">
+                          Manage Packages
+                        </h2>
+                        <p className="mt-1 text-sm text-gray-500">
+                          Monitor and manage all catering packages.
+                        </p>
+                      </div>
+
+                      <button
+                        onClick={fetchDashboardData}
+                        disabled={loading}
+                        className="flex items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50"
+                      >
+                        <RefreshCw size={16} />
+                        Refresh Packages
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <div className="rounded-2xl bg-white p-5 shadow-sm">
+                        <p className="text-sm text-gray-500">Total Packages</p>
+                        <h3 className="mt-2 text-3xl font-bold text-gray-800">
+                          {packages.length}
+                        </h3>
+                      </div>
+
+                      <div className="rounded-2xl bg-white p-5 shadow-sm">
+                        <p className="text-sm text-gray-500">Available</p>
+                        <h3 className="mt-2 text-3xl font-bold text-green-600">
+                          {packages.filter((item) => item.isAvailable !== false).length}
+                        </h3>
+                      </div>
+
+                      <div className="rounded-2xl bg-white p-5 shadow-sm">
+                        <p className="text-sm text-gray-500">Unavailable</p>
+                        <h3 className="mt-2 text-3xl font-bold text-red-600">
+                          {packages.filter((item) => item.isAvailable === false).length}
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                      <div className="flex flex-col gap-3 md:flex-row">
+                        <div className="relative flex-1">
+                          <Search
+                            size={18}
+                            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                          />
+
+                          <input
+                            type="text"
+                            value={packageSearch}
+                            onChange={(e) => setPackageSearch(e.target.value)}
+                            placeholder="Search package or business..."
+                            className="w-full rounded-xl border border-gray-200 py-3 pl-10 pr-4 text-sm outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <select
+                          value={packageFilter}
+                          onChange={(e) => setPackageFilter(e.target.value)}
+                          className="rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                        >
+                          <option value="all">All Packages</option>
+                          <option value="available">Available</option>
+                          <option value="unavailable">Unavailable</option>
+                        </select>
+                      </div>
+
+                      <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                        {filteredPackages.map((item) => {
+                          const packageId = item._id || item.id;
+
+                          return (
+                            <div
+                              key={packageId}
+                              className="overflow-hidden rounded-2xl border border-gray-200 bg-white transition hover:-translate-y-1 hover:shadow-lg"
+                            >
+                              <div className="relative h-48 bg-gray-100">
+                                {item.image ? (
+                                  <img
+                                    src={item.image}
+                                    alt={item.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full items-center justify-center">
+                                    <Package size={42} className="text-gray-300" />
+                                  </div>
+                                )}
+
+                                <span
+                                  className={`absolute right-3 top-3 rounded-full px-3 py-1 text-xs font-bold ${
+                                    item.isAvailable !== false
+                                      ? "bg-green-100 text-green-700"
+                                      : "bg-red-100 text-red-700"
+                                  }`}
+                                >
+                                  {item.isAvailable !== false
+                                    ? "Available"
+                                    : "Unavailable"}
+                                </span>
+                              </div>
+
+                              <div className="p-5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <h3 className="font-bold text-gray-800">
+                                      {item.name}
+                                    </h3>
+                                    <p className="mt-1 text-xs text-gray-500">
+                                      {item.category?.name || "Uncategorized"}
+                                    </p>
+                                  </div>
+
+                                  {item.isFeatured && (
+                                    <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-700">
+                                      Featured
+                                    </span>
+                                  )}
+                                </div>
+
+                                <p className="mt-3 line-clamp-2 text-sm text-gray-500">
+                                  {item.description}
+                                </p>
+
+                                <div className="mt-4 space-y-2 text-sm">
+                                  <p className="font-bold text-blue-700">
+                                    {formatCurrency(item.pricePerPerson)}
+                                    <span className="font-normal text-gray-500">
+                                      {" "}
+                                      / person
+                                    </span>
+                                  </p>
+
+                                  <p className="text-gray-600">
+                                    Guests: {item.minGuests || 0} –{" "}
+                                    {item.maxGuests || "No limit"}
+                                  </p>
+
+                                  <p className="text-gray-600">
+                                    Business: {item.businessName || "N/A"}
+                                  </p>
+                                </div>
+
+                                <div className="mt-5 flex gap-2 border-t border-gray-100 pt-4">
+                                  <button
+                                    onClick={() => setSelectedPackage(item)}
+                                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-blue-50 px-3 py-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                                  >
+                                    <Eye size={15} />
+                                    Details
+                                  </button>
+
+                                  <button
+                                    onClick={() =>
+                                      setEditingPackage({
+                                        ...item,
+                                        category:
+                                          item.category?._id ||
+                                          item.category ||
+                                          "",
+                                      })
+                                    }
+                                    className="rounded-lg bg-amber-50 px-3 py-2.5 text-amber-700 hover:bg-amber-100"
+                                    title="Edit package"
+                                  >
+                                    <Pencil size={16} />
+                                  </button>
+
+                                  <button
+                                    disabled={actionLoading === packageId}
+                                    onClick={() => handleDeletePackage(item)}
+                                    className="rounded-lg bg-red-50 px-3 py-2.5 text-red-600 hover:bg-red-100 disabled:opacity-50"
+                                    title="Delete package"
+                                  >
+                                    {actionLoading === packageId ? (
+                                      <Loader2 size={16} className="animate-spin" />
+                                    ) : (
+                                      <Trash2 size={16} />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {filteredPackages.length === 0 && (
+                        <div className="py-16 text-center">
+                          <Package className="mx-auto h-12 w-12 text-gray-300" />
+                          <p className="mt-3 font-semibold text-gray-600">
+                            No packages found
+                          </p>
+                          <p className="mt-1 text-sm text-gray-400">
+                            Try changing your search or filter.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* BOOKING MANAGEMENT */}
                 {activeMenu === "bookings" && (
                   <div className="space-y-6">
@@ -1105,37 +1371,14 @@ export default function AdminDashboard() {
 
                     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                       {[
-                        {
-                          label: "Total",
-                          value: totalBookings,
-                          color: "text-gray-800",
-                        },
-                        {
-                          label: "Pending",
-                          value: pendingBookings,
-                          color: "text-yellow-600",
-                        },
-                        {
-                          label: "Confirmed",
-                          value: confirmedBookings,
-                          color: "text-blue-600",
-                        },
-                        {
-                          label: "Completed",
-                          value: completedBookings,
-                          color: "text-green-600",
-                        },
+                        { label: "Total", value: totalBookings, color: "text-gray-800" },
+                        { label: "Pending", value: pendingBookings, color: "text-yellow-600" },
+                        { label: "Confirmed", value: confirmedBookings, color: "text-blue-600" },
+                        { label: "Completed", value: completedBookings, color: "text-green-600" },
                       ].map((item) => (
-                        <div
-                          key={item.label}
-                          className="rounded-2xl bg-white p-5 shadow-sm"
-                        >
-                          <p className="text-sm text-gray-500">
-                            {item.label}
-                          </p>
-                          <h3
-                            className={`mt-2 text-2xl font-bold ${item.color}`}
-                          >
+                        <div key={item.label} className="rounded-2xl bg-white p-5 shadow-sm">
+                          <p className="text-sm text-gray-500">{item.label}</p>
+                          <h3 className={`mt-2 text-2xl font-bold ${item.color}`}>
                             {item.value}
                           </h3>
                         </div>
@@ -1144,36 +1387,20 @@ export default function AdminDashboard() {
 
                     <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
                       <div className="border-b border-gray-100 px-6 py-5">
-                        <h3 className="font-bold text-gray-800">
-                          All Bookings
-                        </h3>
+                        <h3 className="font-bold text-gray-800">All Bookings</h3>
                       </div>
 
                       <div className="overflow-x-auto">
                         <table className="w-full min-w-[850px] text-left text-sm">
                           <thead className="bg-gray-50 text-gray-500">
                             <tr>
-                              <th className="px-5 py-4 font-medium">
-                                Package
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Customer
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Guests
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Event Date
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Booking Status
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Payment
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Amount
-                              </th>
+                              <th className="px-5 py-4 font-medium">Package</th>
+                              <th className="px-5 py-4 font-medium">Customer</th>
+                              <th className="px-5 py-4 font-medium">Guests</th>
+                              <th className="px-5 py-4 font-medium">Event Date</th>
+                              <th className="px-5 py-4 font-medium">Booking Status</th>
+                              <th className="px-5 py-4 font-medium">Payment</th>
+                              <th className="px-5 py-4 font-medium">Amount</th>
                             </tr>
                           </thead>
 
@@ -1254,44 +1481,26 @@ export default function AdminDashboard() {
                       </p>
                     </div>
 
-                    {/* Payment Statistics */}
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                       <div className="rounded-2xl bg-white p-6 shadow-sm">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-sm text-gray-500">
-                              Total Transactions
-                            </p>
-                            <h3 className="mt-2 text-3xl font-bold text-gray-800">
-                              {transactions.length}
-                            </h3>
-                          </div>
-
-                          <div className="rounded-xl bg-blue-100 p-3 text-blue-600">
-                            <CreditCard size={25} />
-                          </div>
-                        </div>
+                        <p className="text-sm text-gray-500">
+                          Total Transactions
+                        </p>
+                        <h3 className="mt-2 text-3xl font-bold text-gray-800">
+                          {transactions.length}
+                        </h3>
                       </div>
 
                       <div className="rounded-2xl bg-white p-6 shadow-sm">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-sm text-gray-500">
-                              Total Paid Amount
-                            </p>
-                            <h3 className="mt-2 text-3xl font-bold text-green-600">
-                              {formatCurrency(totalRevenue)}
-                            </h3>
-                          </div>
-
-                          <div className="rounded-xl bg-green-100 p-3 text-green-600">
-                            <TrendingUp size={25} />
-                          </div>
-                        </div>
+                        <p className="text-sm text-gray-500">
+                          Total Paid Amount
+                        </p>
+                        <h3 className="mt-2 text-3xl font-bold text-green-600">
+                          {formatCurrency(totalRevenue)}
+                        </h3>
                       </div>
                     </div>
 
-                    {/* Transactions Table */}
                     <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
                       <div className="border-b border-gray-100 px-6 py-5">
                         <h3 className="font-bold text-gray-800">
@@ -1303,27 +1512,13 @@ export default function AdminDashboard() {
                         <table className="w-full min-w-[850px] text-left text-sm">
                           <thead className="bg-gray-50 text-gray-500">
                             <tr>
-                              <th className="px-5 py-4 font-medium">
-                                Transaction ID
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Package
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Guests
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Event Date
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Amount
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Status
-                              </th>
-                              <th className="px-5 py-4 font-medium">
-                                Date
-                              </th>
+                              <th className="px-5 py-4 font-medium">Transaction ID</th>
+                              <th className="px-5 py-4 font-medium">Package</th>
+                              <th className="px-5 py-4 font-medium">Guests</th>
+                              <th className="px-5 py-4 font-medium">Event Date</th>
+                              <th className="px-5 py-4 font-medium">Amount</th>
+                              <th className="px-5 py-4 font-medium">Status</th>
+                              <th className="px-5 py-4 font-medium">Date</th>
                             </tr>
                           </thead>
 
@@ -1398,6 +1593,365 @@ export default function AdminDashboard() {
           </div>
         </main>
       </div>
+
+      {/* PACKAGE DETAILS MODAL */}
+      {selectedPackage && !editingPackage && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="sticky top-0 flex items-center justify-between border-b bg-white px-6 py-4">
+              <h3 className="text-lg font-bold text-gray-800">
+                Package Details
+              </h3>
+
+              <button
+                onClick={() => setSelectedPackage(null)}
+                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {selectedPackage.image && (
+              <img
+                src={selectedPackage.image}
+                alt={selectedPackage.name}
+                className="h-56 w-full object-cover"
+              />
+            )}
+
+            <div className="space-y-5 p-6">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-800">
+                  {selectedPackage.name}
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {selectedPackage.category?.name || "Uncategorized"}
+                </p>
+              </div>
+
+              <p className="text-sm leading-7 text-gray-600">
+                {selectedPackage.description}
+              </p>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="rounded-xl bg-gray-50 p-4">
+                  <p className="text-xs text-gray-500">Price per person</p>
+                  <p className="mt-1 font-bold text-blue-700">
+                    {formatCurrency(selectedPackage.pricePerPerson)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-50 p-4">
+                  <p className="text-xs text-gray-500">Guest capacity</p>
+                  <p className="mt-1 font-bold text-gray-800">
+                    {selectedPackage.minGuests} –{" "}
+                    {selectedPackage.maxGuests || "No limit"}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-50 p-4">
+                  <p className="text-xs text-gray-500">Business name</p>
+                  <p className="mt-1 font-semibold text-gray-800">
+                    {selectedPackage.businessName || "N/A"}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-gray-50 p-4">
+                  <p className="text-xs text-gray-500">Status</p>
+                  <p className="mt-1 font-semibold text-gray-800">
+                    {selectedPackage.isAvailable !== false
+                      ? "Available"
+                      : "Unavailable"}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="mb-3 flex items-center gap-2 font-bold text-gray-800">
+                  <Utensils size={18} />
+                  Menu Items
+                </h4>
+
+                {selectedPackage.menuItems?.length ? (
+                  <ul className="space-y-2">
+                    {selectedPackage.menuItems.map((item, index) => (
+                      <li
+                        key={index}
+                        className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700"
+                      >
+                        {typeof item === "string"
+                          ? item
+                          : item.name || JSON.stringify(item)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-gray-500">
+                    No menu items available.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-3 border-t pt-5">
+                <button
+                  onClick={() => {
+                    setEditingPackage({
+                      ...selectedPackage,
+                      category:
+                        selectedPackage.category?._id ||
+                        selectedPackage.category ||
+                        "",
+                    });
+                  }}
+                  className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  <Pencil size={16} />
+                  Edit Package
+                </button>
+
+                <button
+                  onClick={() => setSelectedPackage(null)}
+                  className="rounded-xl border px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT PACKAGE MODAL */}
+      {editingPackage && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={handleUpdatePackage}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-6 py-4">
+              <h3 className="text-lg font-bold text-gray-800">
+                Edit Package
+              </h3>
+
+              <button
+                type="button"
+                onClick={() => setEditingPackage(null)}
+                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-6">
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Package Name
+                </label>
+                <input
+                  required
+                  value={editingPackage.name || ""}
+                  onChange={(e) =>
+                    setEditingPackage({
+                      ...editingPackage,
+                      name: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Slug
+                </label>
+                <input
+                  required
+                  value={editingPackage.slug || ""}
+                  onChange={(e) =>
+                    setEditingPackage({
+                      ...editingPackage,
+                      slug: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Description
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  value={editingPackage.description || ""}
+                  onChange={(e) =>
+                    setEditingPackage({
+                      ...editingPackage,
+                      description: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Image URL
+                </label>
+                <input
+                  required
+                  value={editingPackage.image || ""}
+                  onChange={(e) =>
+                    setEditingPackage({
+                      ...editingPackage,
+                      image: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Business Name
+                </label>
+                <input
+                  value={editingPackage.businessName || ""}
+                  onChange={(e) =>
+                    setEditingPackage({
+                      ...editingPackage,
+                      businessName: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Price / Person
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={editingPackage.pricePerPerson ?? ""}
+                    onChange={(e) =>
+                      setEditingPackage({
+                        ...editingPackage,
+                        pricePerPerson: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Min Guests
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={editingPackage.minGuests ?? ""}
+                    onChange={(e) =>
+                      setEditingPackage({
+                        ...editingPackage,
+                        minGuests: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Max Guests
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={editingPackage.maxGuests ?? ""}
+                    onChange={(e) =>
+                      setEditingPackage({
+                        ...editingPackage,
+                        maxGuests: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-4">
+                  <input
+                    type="checkbox"
+                    checked={editingPackage.isAvailable !== false}
+                    onChange={(e) =>
+                      setEditingPackage({
+                        ...editingPackage,
+                        isAvailable: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  <span className="text-sm font-semibold text-gray-700">
+                    Package Available
+                  </span>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-4">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingPackage.isFeatured)}
+                    onChange={(e) =>
+                      setEditingPackage({
+                        ...editingPackage,
+                        isFeatured: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                  <span className="text-sm font-semibold text-gray-700">
+                    Featured Package
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 border-t bg-gray-50 px-6 py-4">
+              <button
+                type="button"
+                onClick={() => setEditingPackage(null)}
+                className="rounded-xl border bg-white px-5 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-100"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={
+                  actionLoading ===
+                  (editingPackage._id || editingPackage.id)
+                }
+                className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {actionLoading ===
+                (editingPackage._id || editingPackage.id) ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Save size={16} />
+                )}
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
