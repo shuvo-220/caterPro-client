@@ -1,8 +1,6 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -23,19 +21,21 @@ const formatCurrency = (amount) =>
   }).format(amount || 0);
 
 export default function PackagesPage() {
-  const searchParams = useSearchParams();
-  const categoryFromUrl = searchParams.get("category");
-
   const [packages, setPackages] = useState([]);
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [loading, setLoading] = useState(true);
 
+  // Read category from URL safely on the client
   useEffect(() => {
-    setSelectedCategory(categoryFromUrl || "All");
-  }, [categoryFromUrl]);
+    const params = new URLSearchParams(window.location.search);
+    const categoryFromUrl = params.get("category");
 
+    setSelectedCategory(categoryFromUrl || "All");
+  }, []);
+
+  // Fetch packages and categories
   useEffect(() => {
     const fetchData = async () => {
       try {
@@ -58,7 +58,7 @@ export default function PackagesPage() {
           )
         );
       } catch (error) {
-        console.error(error);
+        console.error("Failed to fetch packages:", error);
         toast.error("Failed to load packages.");
       } finally {
         setLoading(false);
