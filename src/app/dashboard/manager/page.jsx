@@ -20,10 +20,8 @@ import {
   Pencil,
   Trash2,
   Search,
-  Utensils,
   Save,
   Image as ImageIcon,
-  XCircle,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import api from "@/lib/axios";
@@ -96,7 +94,6 @@ export default function ManagerDashboard() {
   const fetchBookings = async () => {
     try {
       setLoading(true);
-
       const response = await api.get("/bookings");
       setBookings(response.data.bookings || []);
     } catch (error) {
@@ -112,13 +109,11 @@ export default function ManagerDashboard() {
   const fetchPaymentHistory = async () => {
     try {
       setPaymentLoading(true);
-
       const response = await api.get("/payments/history");
       setTransactions(response.data.transactions || []);
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          "Failed to load payment history"
+        error.response?.data?.message || "Failed to load payment history"
       );
     } finally {
       setPaymentLoading(false);
@@ -129,13 +124,11 @@ export default function ManagerDashboard() {
   const fetchPackages = async () => {
     try {
       setPackageLoading(true);
-
       const response = await api.get("/packages/my-packages");
       setPackages(response.data.packages || []);
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          "Failed to load your packages"
+        error.response?.data?.message || "Failed to load your packages"
       );
     } finally {
       setPackageLoading(false);
@@ -149,8 +142,7 @@ export default function ManagerDashboard() {
       setCategories(response.data.categories || []);
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          "Failed to load categories"
+        error.response?.data?.message || "Failed to load categories"
       );
     }
   };
@@ -318,15 +310,10 @@ export default function ManagerDashboard() {
       setSavingPackage(true);
 
       if (editingPackage) {
-        await api.put(
-          `/packages/${editingPackage._id}`,
-          payload
-        );
-
+        await api.put(`/packages/${editingPackage._id}`, payload);
         toast.success("Package updated successfully");
       } else {
         await api.post("/packages", payload);
-
         toast.success("Package added successfully");
       }
 
@@ -337,15 +324,14 @@ export default function ManagerDashboard() {
       await fetchPackages();
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          "Unable to save package"
+        error.response?.data?.message || "Unable to save package"
       );
     } finally {
       setSavingPackage(false);
     }
   };
 
-  // Delete Package
+  // Delete Package - immediately remove from UI
   const handleDeletePackage = async (packageId) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this package?"
@@ -358,13 +344,17 @@ export default function ManagerDashboard() {
 
       await api.delete(`/packages/${packageId}`);
 
-      toast.success("Package deleted successfully");
+      // Immediately remove deleted package from the list
+      setPackages((prev) =>
+        prev.filter(
+          (item) => String(item._id) !== String(packageId)
+        )
+      );
 
-      await fetchPackages();
+      toast.success("Package deleted successfully");
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          "Unable to delete package"
+        error.response?.data?.message || "Unable to delete package"
       );
     } finally {
       setProcessingId(null);
@@ -814,7 +804,11 @@ export default function ManagerDashboard() {
                               className="flex items-center justify-center rounded-lg border border-red-200 px-3 py-2.5 text-red-600 transition hover:bg-red-50 disabled:opacity-50"
                               title="Delete package"
                             >
-                              <Trash2 size={16} />
+                              {processingId === item._id ? (
+                                <span className="loading loading-spinner loading-xs" />
+                              ) : (
+                                <Trash2 size={16} />
+                              )}
                             </button>
                           </div>
                         </div>
