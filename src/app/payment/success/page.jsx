@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -34,8 +33,12 @@ export default function PaymentSuccessPage() {
       }
 
       try {
-        for (let attempt = 0; attempt < 10; attempt++) {
+        for (let attempt = 0; attempt < 20; attempt++) {
+          if (!active) return;
+
           const response = await api.get("/payments/history");
+
+          if (!active) return;
 
           const transactions =
             response.data?.transactions || [];
@@ -43,8 +46,6 @@ export default function PaymentSuccessPage() {
           const transaction = transactions.find(
             (item) => item.stripeSessionId === sessionId
           );
-
-          if (!active) return;
 
           if (transaction?.paymentStatus === "Paid") {
             setStatus("success");
@@ -56,7 +57,7 @@ export default function PaymentSuccessPage() {
 
             redirectTimer = setTimeout(() => {
               router.replace("/dashboard/customer");
-            }, 5000);
+            }, 1000);
 
             return;
           }
@@ -69,9 +70,9 @@ export default function PaymentSuccessPage() {
             return;
           }
 
-          if (attempt < 9) {
+          if (attempt < 19) {
             await new Promise((resolve) =>
-              setTimeout(resolve, 3000)
+              setTimeout(resolve, 500)
             );
           }
         }
@@ -138,7 +139,7 @@ export default function PaymentSuccessPage() {
 
         {status === "success" && (
           <p className="mt-4 text-xs text-slate-400">
-            Redirecting to your dashboard in 5 seconds...
+            Redirecting to your dashboard in 1 second...
           </p>
         )}
 
