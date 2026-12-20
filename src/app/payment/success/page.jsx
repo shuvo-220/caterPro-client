@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Loader2,
@@ -12,7 +12,6 @@ import api from "@/lib/axios";
 
 export default function PaymentSuccessPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
 
   const [status, setStatus] = useState("verifying");
   const [message, setMessage] = useState(
@@ -24,7 +23,8 @@ export default function PaymentSuccessPage() {
     let redirectTimer;
 
     const verifyPayment = async () => {
-      const sessionId = searchParams.get("session_id");
+      const params = new URLSearchParams(window.location.search);
+      const sessionId = params.get("session_id");
 
       if (!sessionId) {
         setStatus("error");
@@ -40,8 +40,7 @@ export default function PaymentSuccessPage() {
 
           if (!active) return;
 
-          const transactions =
-            response.data?.transactions || [];
+          const transactions = response.data?.transactions || [];
 
           const transaction = transactions.find(
             (item) => item.stripeSessionId === sessionId
@@ -56,7 +55,9 @@ export default function PaymentSuccessPage() {
             toast.success("Payment successful!");
 
             redirectTimer = setTimeout(() => {
-              router.replace("/dashboard/customer");
+              if (active) {
+                router.replace("/dashboard/customer");
+              }
             }, 1000);
 
             return;
@@ -102,7 +103,7 @@ export default function PaymentSuccessPage() {
       active = false;
       clearTimeout(redirectTimer);
     };
-  }, [router, searchParams]);
+  }, [router]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
@@ -144,9 +145,7 @@ export default function PaymentSuccessPage() {
         )}
 
         <button
-          onClick={() =>
-            router.replace("/dashboard/customer")
-          }
+          onClick={() => router.replace("/dashboard/customer")}
           className="mt-6 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white transition hover:bg-blue-700"
         >
           Go to Dashboard
